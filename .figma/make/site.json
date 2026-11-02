@@ -1,0 +1,18 @@
+{
+  "title": "SIMPRES FMIPA • Universitas Udayana",
+  "description": "Sistem Informasi Manajemen Prestasi Mahasiswa Fakultas MIPA Universitas Udayana.",
+  "language": "id",
+  "icons": {
+    "icon": "/logo.png"
+  },
+  "openGraph": {
+    "image": "https://simpres-fmipa.vercel.app/logo.png"
+  },
+  "robots": {
+    "index": true
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

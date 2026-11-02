@@ -1,0 +1,7 @@
+export * from "./DashboardMahasiswa"
+export * from "./DaftarPrestasi"
+export * from "./DetailPrestasi"
+export * from "./FormTambahPrestasi"
+export * from "./ProfilMahasiswa"
+export * from "./PortfolioPage"
+export * from "./SettingsPage"
