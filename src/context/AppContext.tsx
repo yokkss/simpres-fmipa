@@ -17,6 +17,7 @@ import {
 } from "../types"
 import { calculateSkpiPoints, inferSkpiResult } from "../services/skpiPoints"
 import { supabase } from "../services/supabase"
+import { initialCompetitions, initialArticles } from "../services/mockData"
 
 // Start with a separate prototype namespace; leave the previous browser data intact.
 const REVIEWS_STORAGE_KEY = "simpres_reviews_empty_v1"
@@ -116,11 +117,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   const [newSubmission, setNewSubmission] = useState(false)
 
   const [competitionsList, setCompetitionsList] = useState<CompetitionItem[]>(
-    () => loadFromStorage(COMPETITIONS_STORAGE_KEY, []),
+    () => {
+      const stored = loadFromStorage<CompetitionItem[]>(COMPETITIONS_STORAGE_KEY, [])
+      return stored && stored.length > 0 ? stored : initialCompetitions
+    },
   )
-  const [articlesList, setArticlesList] = useState<ArticleItem[]>(() =>
-    loadFromStorage(ARTICLES_STORAGE_KEY, []),
-  )
+  const [articlesList, setArticlesList] = useState<ArticleItem[]>(() => {
+    const stored = loadFromStorage<ArticleItem[]>(ARTICLES_STORAGE_KEY, [])
+    return stored && stored.length > 0 ? stored : initialArticles
+  })
   const [reviews, setReviews] = useState<ReviewItem[]>(() => {
     const raw = loadFromStorage<ReviewItem[]>(
       REVIEWS_STORAGE_KEY,
@@ -427,7 +432,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             description: c.description || undefined,
             link: c.official_link || undefined,
           }))
-          setCompetitionsList(mapped)
+          setCompetitionsList((prev) => {
+            const mappedTitles = new Set(
+              mapped.map((m) => m.title.trim().toLowerCase()),
+            )
+            const remaining = prev.filter(
+              (p) => !mappedTitles.has(p.title.trim().toLowerCase()),
+            )
+            return [...mapped, ...remaining]
+          })
         }
       })
 
@@ -459,7 +472,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             description: n.body || "",
             quote: n.quote || undefined,
           }))
-          setArticlesList(mapped)
+          setArticlesList((prev) => {
+            const mappedTitles = new Set(
+              mapped.map((m) => m.title.trim().toLowerCase()),
+            )
+            const remaining = prev.filter(
+              (p) => !mappedTitles.has(p.title.trim().toLowerCase()),
+            )
+            return [...mapped, ...remaining]
+          })
         }
       })
 
@@ -681,6 +702,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   const onAddCompetition = (item: CompetitionItem) => {
     setCompetitionsList((prev) => [item, ...prev])
+
+    if (supabase) {
+      const db = supabase as any
+      let deadlineIso = new Date().toISOString()
+      try {
+        if (item.deadlineAt) {
+          deadlineIso = new Date(item.deadlineAt).toISOString()
+        } else if (item.deadline) {
+          const parsed = new Date(item.deadline)
+          if (!isNaN(parsed.getTime())) deadlineIso = parsed.toISOString()
+        }
+      } catch {}
+
+      const safeCategory =
+        item.category && item.category.toLowerCase().includes("non")
+          ? "Non-akademik"
+          : "Akademik"
+
+      let safeLink = (item.link || "").trim()
+      if (safeLink && !/^https?:\/\//i.test(safeLink)) {
+        safeLink = `https://${safeLink}`
+      }
+
+      db.from("competitions")
+        .insert({
+          title: item.title,
+          category: safeCategory,
+          organizer: item.organizer || "Universitas Udayana",
+          description:
+            item.description ||
+            "Informasi lomba resmi mahasiswa FMIPA Universitas Udayana.",
+          official_link: safeLink || null,
+          deadline_at: deadlineIso,
+          status: "published",
+          published_at: new Date().toISOString(),
+          published_until: deadlineIso,
+          created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
+        })
+        .then(({ error }: any) => {
+          if (error) {
+            console.error("Gagal sinkronisasi lomba ke Supabase:", error.message)
+          } else {
+            console.log("Lomba berhasil dipublikasikan ke Supabase secara global.")
+          }
+        })
+    }
   }
 
   const onPublishNews = (newArticle: ArticleItem, reviewId: number | string): boolean => {
@@ -695,6 +762,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         item.id === reviewId ? { ...item, publishedAsNews: true } : item,
       ),
     )
+
+    if (supabase) {
+      const db = supabase as any
+      const targetAchievementId =
+        typeof review.id === "string" && review.id.includes("-")
+          ? review.id
+          : review.dbId && typeof review.dbId === "string" && review.dbId.includes("-")
+            ? review.dbId
+            : null
+
+      if (targetAchievementId) {
+        db.from("news_articles")
+          .insert({
+            achievement_id: targetAchievementId,
+            title: newArticle.title,
+            category: newArticle.category || "Umum",
+            body: newArticle.description,
+            quote: newArticle.quote || review.quote || null,
+            public_student_name: newArticle.student || review.student,
+            public_program_study: review.prodi || "FMIPA",
+            award: newArticle.award || review.title,
+            event_name: newArticle.event || review.event || review.title,
+            level: newArticle.level || review.level,
+            status: "published",
+            published_at: new Date().toISOString(),
+            published_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
+            created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
+          })
+          .then(({ error }: any) => {
+            if (error) {
+              console.error("Gagal sinkronisasi warta berita ke Supabase:", error.message)
+            } else {
+              console.log("Berita prestasi berhasil dipublikasikan ke Supabase secara global.")
+            }
+          })
+      }
+    }
+
     return true
   }
 
@@ -788,7 +893,55 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         .eq("id", id)
         .then(({ error }: any) => {
           if (error) {
-            console.error("Gagal memperbarui status persetujuan lomba di Supabase:", error.message)
+            console.error(
+              "Gagal memperbarui status persetujuan lomba di Supabase:",
+              error.message,
+            )
+          }
+        })
+
+      let deadlineIso = new Date().toISOString()
+      try {
+        if (target.deadline) {
+          const parsed = new Date(target.deadline)
+          if (!isNaN(parsed.getTime())) deadlineIso = parsed.toISOString()
+        }
+      } catch {}
+
+      const safeCategory =
+        target.category && target.category.toLowerCase().includes("non")
+          ? "Non-akademik"
+          : "Akademik"
+
+      let safeLink = (target.officialLink || "").trim()
+      if (safeLink && !/^https?:\/\//i.test(safeLink)) {
+        safeLink = `https://${safeLink}`
+      }
+
+      db.from("competitions")
+        .insert({
+          submission_id: target.id,
+          title: target.title,
+          category: safeCategory,
+          organizer: target.institutionName || target.submitterName,
+          description: target.description || "Informasi lomba mahasiswa FMIPA.",
+          official_link: safeLink || null,
+          deadline_at: deadlineIso,
+          status: "published",
+          published_at: new Date().toISOString(),
+          published_until: deadlineIso,
+          created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
+        })
+        .then(({ error }: any) => {
+          if (error) {
+            console.error(
+              "Gagal mempublikasikan lomba ke tabel competitions Supabase:",
+              error.message,
+            )
+          } else {
+            console.log(
+              "Lomba dari submission berhasil dipublikasikan ke Supabase secara global.",
+            )
           }
         })
     }
