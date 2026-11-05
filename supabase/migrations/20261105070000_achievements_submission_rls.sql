@@ -61,3 +61,4 @@ LEFT JOIN public.student_profiles sp ON sp.user_id = a.student_id;
 
 -- Grant select on view to authenticated users
 GRANT SELECT ON public.admin_achievement_verifications TO authenticated;
+

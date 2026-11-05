@@ -102,10 +102,13 @@ const AppContext = createContext<AppContextType | undefined>(undefined)
 export const AppProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
-  const [role, setRole] = useState<Role>(null)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(() =>
     loadFromStorage(CURRENT_USER_STORAGE_KEY, null),
   )
+  const [role, setRole] = useState<Role>(() => {
+    const saved = loadFromStorage<CurrentUser | null>(CURRENT_USER_STORAGE_KEY, null)
+    return saved?.role || null
+  })
   const [mobileNav, setMobileNav] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
