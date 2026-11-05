@@ -2295,7 +2295,7 @@ main {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
   margin-top: 8px;
 }
 
@@ -2303,6 +2303,7 @@ main {
   .submit-grid-layout {
     grid-template-columns: 1fr;
     gap: 20px;
+    align-items: start;
   }
 }
 
@@ -2311,6 +2312,35 @@ main {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.submit-col-left .form-card-panel {
+  height: 100%;
+}
+
+.submit-col-right {
+  height: 100%;
+}
+
+.submit-col-right .form-card-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.submit-col-right .upload-zone-modern {
+  flex: 1;
+  min-height: 195px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.submit-col-right .photo-preview-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
 }
 
 .form-card-panel {
