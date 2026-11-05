@@ -243,30 +243,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 />
               </div>
 
-              <label>
-                <span className="form-label-title">
-                  Penyelenggara <span className="req-star">*</span>
-                </span>
-                <input
-                  required
-                  value={penyelenggara}
-                  onChange={(e) => setPenyelenggara(e.target.value)}
-                  placeholder="Nama institusi atau panitia penyelenggara"
-                />
-              </label>
-
-              <label>
-                <span className="form-label-title">
-                  Tanggal Prestasi <span className="req-star">*</span>
-                </span>
-                <input
-                  required
-                  type="date"
-                  value={tanggal}
-                  onChange={(e) => setTanggal(e.target.value)}
-                />
-              </label>
-
+              {/* Baris Capaian & Hasil SKPI */}
               <label>
                 <span className="form-label-title">
                   Capaian / Peringkat <span className="req-star">*</span>
@@ -276,6 +253,33 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                   value={capaian}
                   onChange={(e) => setCapaian(e.target.value)}
                   placeholder="Contoh: Juara 1 / Medali Emas / Finalis"
+                />
+              </label>
+
+              <div className="form-field-group">
+                <span className="form-label-title">
+                  Kategori Hasil untuk Poin SKPI <span className="req-star">*</span>
+                </span>
+                <CustomDropdown
+                  id="skpi-result-select"
+                  options={[...SKPI_RESULTS]}
+                  value={skpiResult}
+                  onChange={setSkpiResult}
+                  placeholder="Pilih hasil kompetisi"
+                  required
+                />
+              </div>
+
+              {/* Baris Tanggal & Tempat Pelaksanaan */}
+              <label>
+                <span className="form-label-title">
+                  Tanggal Prestasi <span className="req-star">*</span>
+                </span>
+                <input
+                  required
+                  type="date"
+                  value={tanggal}
+                  onChange={(e) => setTanggal(e.target.value)}
                 />
               </label>
 
@@ -291,15 +295,23 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 />
               </label>
 
-              <div className="form-field-group">
-                <span className="form-label-title">Kategori hasil untuk poin SKPI <span className="req-star">*</span></span>
-                <CustomDropdown options={[...SKPI_RESULTS]} value={skpiResult} onChange={setSkpiResult} placeholder="Pilih hasil kompetisi" />
-              </div>
-
-              <label>
+              {/* Penyelenggara (Full Width) */}
+              <label className="col-span-2">
                 <span className="form-label-title">
-                  Deskripsi Prestasi & Peran{" "}
-                  <span className="req-star">*</span>
+                  Penyelenggara <span className="req-star">*</span>
+                </span>
+                <input
+                  required
+                  value={penyelenggara}
+                  onChange={(e) => setPenyelenggara(e.target.value)}
+                  placeholder="Nama institusi atau panitia penyelenggara (contoh: Universitas Indonesia / Pusat Prestasi Nasional)"
+                />
+              </label>
+
+              {/* Deskripsi Prestasi & Peran (Full Width) */}
+              <label className="col-span-2">
+                <span className="form-label-title">
+                  Deskripsi Prestasi & Peran <span className="req-star">*</span>
                 </span>
                 <textarea
                   required
@@ -310,13 +322,14 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 />
               </label>
 
-              <label>
+              {/* Kesan & Pesan (Full Width) */}
+              <label className="col-span-2">
                 <span className="form-label-title">
                   Kesan & Pesan <span className="req-star">*</span>
                 </span>
                 <textarea
                   required
-                  rows={4}
+                  rows={3}
                   value={kesanPesan}
                   onChange={(e) => setKesanPesan(e.target.value)}
                   placeholder="Ceritakan kesan selama kompetisi dan pesan atau motivasi untuk rekan FMIPA..."
@@ -407,7 +420,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               <div>
                 <h2>Foto Penerima Prestasi (Individu / Tim)</h2>
                 <p>
-                  Unggah foto penerima prestasi atau tim. Foto ini akan dipakek
+                  Unggah foto penerima prestasi atau tim. Foto ini akan dipakai
                   untuk berita prestasi resmi FMIPA jika lolos verifikasi admin.
                 </p>
               </div>
