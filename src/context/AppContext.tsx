@@ -304,8 +304,39 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             }))
             setReviews(mapped)
           }
+
+          // Sinkronkan antrean pengajuan informasi lomba dari Supabase
+          const { data: compSubs } = await db
+            .from("competition_submissions")
+            .select("*")
+            .order("created_at", { ascending: false })
+
+          if (compSubs && compSubs.length > 0) {
+            const mappedSubs: CompetitionSubmissionItem[] = compSubs.map((s: any) => ({
+              id: s.id,
+              submitterName: s.submitter_name,
+              submitterEmail: s.submitter_email,
+              submitterOrigin: s.submitter_origin,
+              institutionName: s.institution_name || undefined,
+              title: s.title,
+              description: s.description,
+              category: s.category,
+              deadline: s.deadline_at
+                ? new Date(s.deadline_at).toLocaleDateString("id-ID", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })
+                : "Batas waktu segera",
+              officialLink: s.official_link,
+              requirements: s.requirements || undefined,
+              createdAt: s.created_at,
+              status: s.status === "approved" ? "approved" : s.status === "rejected" ? "rejected" : "pending",
+            }))
+            setCompetitionSubmissions(mappedSubs)
+          }
         } catch (err) {
-          console.error("Gagal mengambil antrean verifikasi prestasi:", err)
+          console.error("Gagal mengambil data antrean admin:", err)
         }
       } else if (detectedRole === "student" && supabase) {
         try {
@@ -677,6 +708,60 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       status: "pending",
     }
     setCompetitionSubmissions((prev) => [newItem, ...prev])
+
+    if (supabase) {
+      const db = supabase as any
+      let safeDeadline = new Date().toISOString()
+      try {
+        if (data.deadline) {
+          const parsed = new Date(data.deadline)
+          if (!isNaN(parsed.getTime())) safeDeadline = parsed.toISOString()
+        }
+      } catch {}
+
+      const safeCategory =
+        data.category && data.category.toLowerCase().includes("non")
+          ? "Non-akademik"
+          : "Akademik"
+
+      const safeOrigin = [
+        "Mahasiswa Unud",
+        "Organisasi Kampus",
+        "Penyelenggara Eksternal",
+        "Umum",
+      ].includes(data.submitterOrigin)
+        ? data.submitterOrigin
+        : "Umum"
+
+      let safeLink = (data.officialLink || "").trim()
+      if (!/^https?:\/\//i.test(safeLink)) {
+        safeLink = `https://${safeLink || "unud.ac.id"}`
+      }
+
+      db.from("competition_submissions")
+        .insert({
+          submitter_name: data.submitterName,
+          submitter_email: data.submitterEmail,
+          submitter_origin: safeOrigin,
+          institution_name: data.institutionName || null,
+          title: data.title,
+          description: data.description,
+          category: safeCategory,
+          deadline_at: safeDeadline,
+          official_link: safeLink,
+          requirements: data.requirements || null,
+          status: "submitted",
+          email_verified_at: new Date().toISOString(),
+        })
+        .then(({ error }: any) => {
+          if (error) {
+            console.error("Gagal menyimpan pengajuan lomba ke Supabase:", error.message)
+          } else {
+            console.log("Pengajuan informasi lomba berhasil terkirim ke antrean admin.")
+          }
+        })
+    }
+
     return newItem
   }
 
@@ -696,7 +781,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       ),
     )
 
-    // Simulasikan publikasi otomatis ke competitionsList jika belum ada
+    if (supabase && id.includes("-")) {
+      const db = supabase as any
+      db.from("competition_submissions")
+        .update({ status: "approved" })
+        .eq("id", id)
+        .then(({ error }: any) => {
+          if (error) {
+            console.error("Gagal memperbarui status persetujuan lomba di Supabase:", error.message)
+          }
+        })
+    }
+
+    // Publikasikan otomatis ke competitionsList jika belum ada
     setCompetitionsList((prev) => {
       const alreadyExists = prev.some(
         (c) =>
@@ -748,6 +845,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           : sub,
       ),
     )
+
+    if (supabase && id.includes("-")) {
+      const db = supabase as any
+      db.from("competition_submissions")
+        .update({ status: "rejected" })
+        .eq("id", id)
+        .then(({ error }: any) => {
+          if (error) {
+            console.error("Gagal memperbarui status penolakan lomba di Supabase:", error.message)
+          }
+        })
+    }
   }
 
   return (
