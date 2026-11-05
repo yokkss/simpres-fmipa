@@ -59,6 +59,8 @@ export const AjukanLombaPage: React.FC = () => {
   const [otpCode, setOtpCode] = useState("")
   const [otpError, setOtpError] = useState<string | null>(null)
   const [isVerifying, setIsVerifying] = useState(false)
+  const [isSendingOtp, setIsSendingOtp] = useState(false)
+  const [isResendingOtp, setIsResendingOtp] = useState(false)
   const [devOtpCode, setDevOtpCode] = useState<string>("")
   const [timeLeft, setTimeLeft] = useState<number>(300) // 5 menit
   const [resendCount, setResendCount] = useState<number>(0)
@@ -155,8 +157,8 @@ export const AjukanLombaPage: React.FC = () => {
     return Object.keys(errs).length === 0
   }
 
-  // Handle klik tombol Kirim Pengajuan
-  const handleOpenOtp = (e: React.FormEvent) => {
+  // Handle klik tombol Kirim Pengajuan -> Memulai verifikasi OTP
+  const handleOpenOtp = async (e: React.FormEvent) => {
     e.preventDefault()
 
     if (!validateForm()) {
@@ -165,8 +167,13 @@ export const AjukanLombaPage: React.FC = () => {
       return
     }
 
-    // Buat sesi simulasi OTP
-    const res = requestOtpSimulation(submitterEmail.trim())
+    setIsSendingOtp(true)
+    const res = await requestOtpSimulation(
+      submitterEmail.trim(),
+      submitterName.trim(),
+    )
+    setIsSendingOtp(false)
+
     if (res.success && res.session) {
       setDevOtpCode(res.session.code)
       setTimeLeft(300)
@@ -179,14 +186,20 @@ export const AjukanLombaPage: React.FC = () => {
     }
   }
 
-  // Handle kirim ulang kode OTP simulasi
-  const handleResendOtp = () => {
+  // Handle kirim ulang kode OTP
+  const handleResendOtp = async () => {
     if (timeLeft > 0 && timeLeft > 240) {
       setOtpError("Harap tunggu beberapa saat sebelum meminta kode baru.")
       return
     }
 
-    const res = requestOtpSimulation(submitterEmail.trim())
+    setIsResendingOtp(true)
+    const res = await requestOtpSimulation(
+      submitterEmail.trim(),
+      submitterName.trim(),
+    )
+    setIsResendingOtp(false)
+
     if (res.success && res.session) {
       setDevOtpCode(res.session.code)
       setTimeLeft(300)
@@ -579,7 +592,7 @@ export const AjukanLombaPage: React.FC = () => {
           <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
             <p className="text-xs text-slate-500">
               Pastikan seluruh informasi telah sesuai. Setelah menekan tombol
-              berikut, Anda akan diminta memasukkan kode OTP simulasi.
+              berikut, sistem akan mengirimkan 6 digit kode OTP ke email Anda.
             </p>
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
@@ -591,9 +604,11 @@ export const AjukanLombaPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="primary flex-1 sm:flex-none justify-center px-6 py-2.5 shadow-sm"
+                disabled={isSendingOtp}
+                className="primary flex-1 sm:flex-none justify-center px-6 py-2.5 shadow-sm disabled:opacity-60"
               >
-                Lanjut ke Verifikasi OTP <Icon name="arrow" size={16} />
+                {isSendingOtp ? "Mengirim Kode OTP ke Email..." : "Lanjut ke Verifikasi OTP"}
+                <Icon name="arrow" size={16} />
               </button>
             </div>
           </div>
@@ -631,7 +646,7 @@ export const AjukanLombaPage: React.FC = () => {
                     Verifikasi Email Anda
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                    Kode OTP simulasi telah disiapkan untuk alamat:
+                    Kode OTP 6-digit telah dikirimkan ke alamat email:
                     <br />
                     <span className="font-semibold text-blue-700">
                       {submitterEmail}
@@ -639,25 +654,15 @@ export const AjukanLombaPage: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Notice Mode Simulasi Development */}
-                <div className="bg-amber-50 border border-amber-200/90 rounded-2xl p-4 mb-5 text-xs text-amber-900">
-                  <div className="flex items-center gap-2 font-bold text-amber-950 mb-1">
-                    <Icon name="alert" size={16} />
-                    <span>Mode Simulasi Development (Prototype)</span>
+                {/* Banner Email Masuk Resmi */}
+                <div className="bg-blue-50 border border-blue-200/90 rounded-2xl p-4 mb-5 text-xs text-blue-950">
+                  <div className="flex items-center gap-2 font-bold text-blue-950 mb-1">
+                    <Icon name="bell" size={16} />
+                    <span>Periksa Kotak Masuk Email Anda</span>
                   </div>
-                  <p className="leading-relaxed text-[11px] text-amber-800">
-                    Sesuai ketentuan prototipe, email sungguhan tidak dikirim ke
-                    inbox Anda. Untuk kemudahan pengujian, gunakan kode OTP
-                    simulasi berikut:
+                  <p className="leading-relaxed text-[11.5px] text-blue-800">
+                    Buka email Anda dan salin 6 digit kode OTP yang dikirimkan oleh <b>SIMPRES FMIPA</b>. Periksa juga folder <b>Spam</b> jika belum muncul di Kotak Masuk utama.
                   </p>
-                  <div className="mt-2.5 p-2.5 bg-white rounded-xl border border-amber-300/80 flex items-center justify-between">
-                    <span className="text-xs text-slate-500 font-medium">
-                      Kode OTP Pengujian:
-                    </span>
-                    <span className="font-mono text-base font-extrabold tracking-widest text-amber-700 bg-amber-100/70 px-3 py-1 rounded-lg select-all">
-                      {devOtpCode}
-                    </span>
-                  </div>
                 </div>
 
                 {/* Input OTP 6 Digit */}
@@ -703,15 +708,18 @@ export const AjukanLombaPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleResendOtp}
-                      disabled={resendCount >= 3}
+                      disabled={resendCount >= 3 || isResendingOtp}
                       className={`font-semibold transition-colors underline cursor-pointer ${
-                        resendCount >= 3
+                        resendCount >= 3 || isResendingOtp
                           ? "text-slate-400 cursor-not-allowed"
                           : "text-blue-600 hover:text-blue-800"
                       }`}
                     >
-                      Kirim Ulang OTP{" "}
-                      {resendCount > 0 ? `(${resendCount}/3)` : ""}
+                      {isResendingOtp
+                        ? "Mengirim ulang..."
+                        : `Kirim Ulang OTP ${
+                            resendCount > 0 ? `(${resendCount}/3)` : ""
+                          }`}
                     </button>
                   </div>
                 </div>
