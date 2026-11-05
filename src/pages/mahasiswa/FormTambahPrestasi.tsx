@@ -308,8 +308,8 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 />
               </label>
 
-              {/* Deskripsi Prestasi & Peran (Full Width) */}
-              <label className="col-span-2">
+              {/* Deskripsi Prestasi & Peran (Kiri) dan Kesan & Pesan (Kanan) berdampingan */}
+              <label>
                 <span className="form-label-title">
                   Deskripsi Prestasi & Peran <span className="req-star">*</span>
                 </span>
@@ -319,20 +319,21 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                   value={deskripsi}
                   onChange={(e) => setDeskripsi(e.target.value)}
                   placeholder="Ceritakan secara singkat pencapaian, peran, dan karya yang dilombakan..."
+                  style={{ minHeight: "115px", resize: "vertical" }}
                 />
               </label>
 
-              {/* Kesan & Pesan (Full Width) */}
-              <label className="col-span-2">
+              <label>
                 <span className="form-label-title">
                   Kesan & Pesan <span className="req-star">*</span>
                 </span>
                 <textarea
                   required
-                  rows={3}
+                  rows={4}
                   value={kesanPesan}
                   onChange={(e) => setKesanPesan(e.target.value)}
                   placeholder="Ceritakan kesan selama kompetisi dan pesan atau motivasi untuk rekan FMIPA..."
+                  style={{ minHeight: "115px", resize: "vertical" }}
                 />
               </label>
             </div>
