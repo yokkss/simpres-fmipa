@@ -76,6 +76,7 @@ export interface AppContextType {
     quote?: string
     photo?: string
     document?: string
+    documentUrl?: string
     filesCount?: number
     studentName?: string
     nim?: string
@@ -362,6 +363,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     quote?: string
     photo?: string
     document?: string
+    documentUrl?: string
     filesCount?: number
     studentName?: string
     nim?: string
@@ -379,6 +381,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       level: data.level,
       date: data.date || "Hari ini",
       document: data.document || "sertifikat-prestasi.pdf",
+      documentUrl: data.documentUrl,
       photo:
         data.photo ||
         "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",

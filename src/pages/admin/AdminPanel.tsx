@@ -100,6 +100,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newsAngkatan, setNewsAngkatan] = useState("")
   const [previewPublishedArticle, setPreviewPublishedArticle] =
     useState<ArticleItem | null>(null)
+  const [previewDocModal, setPreviewDocModal] = useState<{
+    url: string
+    name: string
+  } | null>(null)
 
   // Publikasi Lomba State
   const [compModalOpen, setCompModalOpen] = useState(false)
@@ -2294,19 +2298,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       {selected.document}
                     </strong>
                     <p className="cert-file-desc">
-                      Simulasi: hanya nama berkas yang dicatat; isi dokumen belum tersimpan.
+                      Berkas sertifikat resmi tanda bukti capaian prestasi mahasiswa.
                     </p>
                     <div className="cert-action-row">
                       <span className="cert-status-badge">
-                        <Icon name="file" size={12} /> Informasi Berkas Simulasi
+                        <Icon name="check" size={12} /> Berkas Tersedia
                       </span>
                       <button
                         type="button"
-                        onClick={() =>
-                          alert(
-                            `Pratinjau ${selected.document} belum tersedia. Dalam simulasi ini hanya nama berkas yang dicatat.`,
-                          )
-                        }
+                        onClick={() => {
+                          const targetUrl = selected.documentUrl || selected.photo
+                          if (targetUrl) {
+                            setPreviewDocModal({
+                              url: targetUrl,
+                              name: selected.document,
+                            })
+                          } else {
+                            alert(
+                              `Berkas "${selected.document}" tercatat dalam antrean verifikasi mahasiswa.`,
+                            )
+                          }
+                        }}
                         style={{
                           background: "#f0f5f9",
                           border: "1px solid #B3CDE0",
@@ -4347,6 +4359,122 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 onClick={() => setPreviewCompItem(null)}
               >
                 Tutup Pratinjau
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PRATINJAU DOKUMEN SERTIFIKAT PRESTASI */}
+      {previewDocModal && (
+        <div
+          className="admin-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewDocModal(null)}
+          style={{ zIndex: 9999 }}
+        >
+          <div
+            className="admin-modal-box large"
+            style={{
+              maxWidth: "780px",
+              background: "#ffffff",
+              borderRadius: "16px",
+              padding: "24px",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "16px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                <Icon name="award" size={22} />
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: "17px",
+                    fontWeight: 700,
+                    color: "#1e293b",
+                  }}
+                >
+                  Berkas Sertifikat: {previewDocModal.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDocModal(null)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  fontSize: "20px",
+                  cursor: "pointer",
+                  color: "#64748b",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <div
+              style={{
+                maxHeight: "72vh",
+                overflow: "auto",
+                textAlign: "center",
+                background: "#f8fafc",
+                borderRadius: "10px",
+                padding: "16px",
+              }}
+            >
+              {previewDocModal.url.startsWith("data:image/") ||
+              previewDocModal.url.match(/\.(png|jpg|jpeg|webp)$/i) ||
+              !previewDocModal.url.startsWith("data:application/pdf") ? (
+                <img
+                  src={previewDocModal.url}
+                  alt={previewDocModal.name}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "68vh",
+                    objectFit: "contain",
+                    borderRadius: "8px",
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+                  }}
+                />
+              ) : (
+                <iframe
+                  src={previewDocModal.url}
+                  title={previewDocModal.name}
+                  style={{
+                    width: "100%",
+                    height: "550px",
+                    border: "none",
+                    borderRadius: "8px",
+                  }}
+                />
+              )}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                marginTop: "16px",
+              }}
+            >
+              <button
+                type="button"
+                className="btn-modal-cancel"
+                onClick={() => setPreviewDocModal(null)}
+              >
+                Tutup
               </button>
             </div>
           </div>

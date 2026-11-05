@@ -36,6 +36,7 @@ export interface FormTambahPrestasiProps {
     quote?: string
     photo?: string
     document?: string
+    documentUrl?: string
     filesCount?: number
     studentName?: string
     nim?: string
@@ -62,6 +63,7 @@ const formatSubmissionDate = (rawDate: string): string => {
 interface FileUploadItem {
   name: string
   size: string
+  url?: string
 }
 
 export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
@@ -84,14 +86,25 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
   const [lokasi, setLokasi] = useState("")
   const [deskripsi, setDeskripsi] = useState("")
   const [kesanPesan, setKesanPesan] = useState("")
+  const [previewDoc, setPreviewDoc] = useState<FileUploadItem | null>(null)
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const newFiles = Array.from(e.target.files).map((f) => ({
-        name: f.name,
-        size: (f.size / (1024 * 1024)).toFixed(2) + " MB",
-      }))
-      setFiles((prev) => [...prev, ...newFiles])
+      const selectedFiles = Array.from(e.target.files)
+      selectedFiles.forEach((f) => {
+        const reader = new FileReader()
+        reader.onload = (ev) => {
+          setFiles((prev) => [
+            ...prev,
+            {
+              name: f.name,
+              size: (f.size / (1024 * 1024)).toFixed(2) + " MB",
+              url: ev.target?.result as string,
+            },
+          ])
+        }
+        reader.readAsDataURL(f)
+      })
     }
   }
 
@@ -121,6 +134,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
     }
 
     const docName = files.length > 0 ? files[0].name : "Tidak ada berkas dipilih"
+    const docUrl = files.length > 0 ? files[0].url : undefined
     const formattedDate = tanggal ? formatSubmissionDate(tanggal) : "Hari ini"
 
     setMessage(
@@ -145,6 +159,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           photoPreview ||
           "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
         document: docName,
+        documentUrl: docUrl,
         filesCount: files.length,
         studentName: currentUser?.name || "Mahasiswa FMIPA",
         nim: currentUser?.nim || "—",
@@ -320,7 +335,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               <div>
                 <h2>Dokumen Sertifikat Pendukung</h2>
                 <p>
-                  Simulasi: hanya nama dan jumlah berkas yang dicatat. Isi sertifikat belum disimpan atau dapat diperiksa admin.
+                  Unggah berkas sertifikat atau piagam penghargaan asli (format PDF, JPG, PNG) untuk diperiksa dan diverifikasi oleh admin kemahasiswaan.
                 </p>
               </div>
             </div>
@@ -352,6 +367,25 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                       {file.name}
                     </span>
                     <span className="file-size">{file.size}</span>
+                    {file.url && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(file)}
+                        style={{
+                          background: "#e0f2fe",
+                          color: "#0369a1",
+                          border: "none",
+                          borderRadius: "4px",
+                          padding: "2px 6px",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          marginLeft: "4px",
+                        }}
+                      >
+                        Pratinjau
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="file-remove-btn"
@@ -504,6 +538,50 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           </div>
         </div>
       </form>
+
+      {previewDoc && (
+        <div
+          className="admin-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewDoc(null)}
+          style={{ zIndex: 9999 }}
+        >
+          <div
+            className="admin-modal-box large"
+            style={{ maxWidth: "720px", background: "#ffffff", borderRadius: "16px", padding: "20px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+              <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>
+                Pratinjau Berkas: {previewDoc.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                style={{ background: "transparent", border: "none", fontSize: "20px", cursor: "pointer", color: "#64748b" }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ maxHeight: "70vh", overflow: "auto", textAlign: "center" }}>
+              {previewDoc.url?.startsWith("data:image/") || previewDoc.name.match(/\.(png|jpg|jpeg|webp)$/i) ? (
+                <img
+                  src={previewDoc.url}
+                  alt={previewDoc.name}
+                  style={{ maxWidth: "100%", maxHeight: "65vh", objectFit: "contain", borderRadius: "8px" }}
+                />
+              ) : (
+                <iframe
+                  src={previewDoc.url}
+                  title={previewDoc.name}
+                  style={{ width: "100%", height: "500px", border: "none", borderRadius: "8px" }}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

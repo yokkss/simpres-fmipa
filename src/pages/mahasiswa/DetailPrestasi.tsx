@@ -1,4 +1,4 @@
-﻿import React from "react"
+import React from "react"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { ReviewItem, AchievementStatus } from "../../types"
@@ -204,9 +204,24 @@ export const DetailPrestasi: React.FC<DetailPrestasiProps> = ({
                 <div style={{ marginTop: "12px" }}>
                   <button
                     className="secondary"
-                    onClick={() => alert(`Mengunduh dokumen: ${item.document}`)}
+                    onClick={() => {
+                      if (item.documentUrl) {
+                        const w = window.open("")
+                        if (w) {
+                          if (item.documentUrl.startsWith("data:image/")) {
+                            w.document.write(
+                              `<img src="${item.documentUrl}" style="max-width:100%;height:auto;display:block;margin:auto;" />`,
+                            )
+                          } else {
+                            w.location.href = item.documentUrl
+                          }
+                        }
+                      } else {
+                        alert(`Mengunduh dokumen: ${item.document}`)
+                      }
+                    }}
                   >
-                    <Icon name="file" size={16} /> Unduh Sertifikat
+                    <Icon name="file" size={16} /> Buka / Unduh Sertifikat
                   </button>
                 </div>
               </div>

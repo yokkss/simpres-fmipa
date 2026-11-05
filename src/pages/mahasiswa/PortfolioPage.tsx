@@ -561,6 +561,34 @@ export const PortfolioPage: React.FC = () => {
                   </small>
                   <span style={{ color: "#2B5C92", fontSize: "13.5px", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "5px" }}>
                     <Icon name="file" size={14} /> {selectedItem.document}
+                    {selectedItem.documentUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const w = window.open("")
+                          if (w) {
+                            if (selectedItem.documentUrl?.startsWith("data:image/")) {
+                              w.document.write(`<img src="${selectedItem.documentUrl}" style="max-width:100%;height:auto;display:block;margin:auto;" />`)
+                            } else {
+                              w.location.href = selectedItem.documentUrl || ""
+                            }
+                          }
+                        }}
+                        style={{
+                          background: "#e0f2fe",
+                          color: "#0369a1",
+                          border: "none",
+                          borderRadius: "4px",
+                          padding: "2px 8px",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          marginLeft: "6px",
+                        }}
+                      >
+                        Buka Berkas
+                      </button>
+                    )}
                   </span>
                 </div>
                 {selectedItem.skpiPoints && (

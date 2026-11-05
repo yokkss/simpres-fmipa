@@ -72,6 +72,7 @@ export interface ReviewItem {
   level: string
   date: string
   document: string
+  documentUrl?: string
   photo?: string
   description?: string
   quote?: string
