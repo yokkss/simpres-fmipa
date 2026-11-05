@@ -31,7 +31,7 @@ export interface CompetitionSubmissionItem {
 }
 
 export interface CompetitionItem {
-  id?: number
+  id?: number | string
   title: string
   category: string
   deadline: string
@@ -43,7 +43,7 @@ export interface CompetitionItem {
 }
 
 export interface ArticleItem {
-  id?: number
+  id?: number | string
   reviewId?: number
   publishedAt?: string
   title: string

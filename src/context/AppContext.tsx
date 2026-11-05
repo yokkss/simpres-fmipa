@@ -282,18 +282,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       .then(({ data, error }) => {
         if (!error && data && data.length > 0) {
           const mapped: CompetitionItem[] = data.map((c) => ({
-            id: c.id,
-            title: c.title,
-            category: c.category,
-            deadline: new Date(c.deadline_at).toLocaleDateString("id-ID", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            }),
-            deadlineAt: c.deadline_at,
-            organizer: c.organizer,
-            description: c.description,
-            link: c.official_link,
+            id: c.id ?? undefined,
+            title: c.title || "Kompetisi Mahasiswa",
+            category: c.category || "Umum",
+            deadline: c.deadline_at
+              ? new Date(c.deadline_at).toLocaleDateString("id-ID", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })
+              : "Batas waktu segera",
+            deadlineAt: c.deadline_at || undefined,
+            organizer: c.organizer || "Universitas Udayana",
+            description: c.description || undefined,
+            link: c.official_link || undefined,
           }))
           setCompetitionsList(mapped)
         }
@@ -306,14 +308,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       .then(({ data, error }) => {
         if (!error && data && data.length > 0) {
           const mapped: ArticleItem[] = data.map((n) => ({
-            id: n.id,
-            title: n.title,
-            date: new Date(n.published_at).toLocaleDateString("id-ID", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            }),
-            category: n.category,
+            id: n.id ?? undefined,
+            title: n.title || "Berita Prestasi",
+            date: n.published_at
+              ? new Date(n.published_at).toLocaleDateString("id-ID", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })
+              : "Hari ini",
+            category: n.category || "Umum",
             student: n.public_student_name || "Mahasiswa FMIPA",
             program: n.public_program_study || "",
             award: n.award || "",
@@ -321,9 +325,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             level: n.level || "",
             image:
               "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
-            credit: n.photo_credit,
-            description: n.body,
-            quote: n.quote,
+            credit: n.photo_credit || undefined,
+            description: n.body || "",
+            quote: n.quote || undefined,
           }))
           setArticlesList(mapped)
         }

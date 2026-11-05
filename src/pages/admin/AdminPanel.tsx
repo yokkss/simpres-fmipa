@@ -4114,8 +4114,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   style={{
                     fontSize: "11px",
                     fontWeight: 700,
-                    color: getCompetitionStatus(previewCompItem, competitionNow) === "active" ? "#047857" : "#475569",
-                    backgroundColor: getCompetitionStatus(previewCompItem, competitionNow) === "active" ? "#ecfdf5" : "#f1f5f9",
+                    color: "#047857",
+                    backgroundColor: "#ecfdf5",
                     padding: "2px 8px",
                     borderRadius: "6px",
                     marginLeft: "auto",

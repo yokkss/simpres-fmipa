@@ -30,6 +30,7 @@ export const ProfilMahasiswa: React.FC<ProfilMahasiswaProps> = ({
     angkatan: currentUser?.entryYear ? String(currentUser.entryYear) : "2024",
     email: currentUser?.email || "—",
     verifiedCount: 0,
+    totalPoints: 0,
   }
   const verifiedList = [
     [
