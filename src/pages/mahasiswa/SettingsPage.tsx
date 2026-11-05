@@ -1,7 +1,8 @@
-﻿import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { CustomDropdown } from "../../components/ui/CustomDropdown"
+import { useApp } from "../../context/AppContext"
 
 const PRODI_OPTIONS = [
   "Informatika",
@@ -13,6 +14,7 @@ const PRODI_OPTIONS = [
 ]
 
 export const SettingsPage: React.FC = () => {
+  const { currentUser } = useApp()
   const [tab, setTab] = useState<"profile" | "notifications" | "security">(
     "profile",
   )
@@ -20,12 +22,24 @@ export const SettingsPage: React.FC = () => {
   const [passwordSaved, setPasswordSaved] = useState(false)
 
   // Profile Form States
-  const [nama, setNama] = useState("Salomon")
-  const [nim, setNim] = useState("2308561001")
-  const [prodi, setProdi] = useState("Informatika")
-  const [angkatan, setAngkatan] = useState("2023")
-  const [email, setEmail] = useState("salomon@student.unud.ac.id")
-  const [phone, setPhone] = useState("081234567890")
+  const [nama, setNama] = useState(currentUser?.name || "")
+  const [nim, setNim] = useState(currentUser?.nim || "")
+  const [prodi, setProdi] = useState(currentUser?.prodi || "")
+  const [angkatan, setAngkatan] = useState(
+    currentUser?.entryYear ? String(currentUser.entryYear) : "",
+  )
+  const [email, setEmail] = useState(currentUser?.email || "")
+  const [phone, setPhone] = useState("")
+
+  useEffect(() => {
+    if (currentUser) {
+      if (currentUser.name) setNama(currentUser.name)
+      if (currentUser.nim) setNim(currentUser.nim)
+      if (currentUser.prodi) setProdi(currentUser.prodi)
+      if (currentUser.entryYear) setAngkatan(String(currentUser.entryYear))
+      if (currentUser.email) setEmail(currentUser.email)
+    }
+  }, [currentUser])
 
   // Notification Preferences
   const [notifVerifikasi, setNotifVerifikasi] = useState(true)
@@ -262,12 +276,12 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     className="secondary"
                     onClick={() => {
-                      setNama("Salomon")
-                      setNim("2308561001")
-                      setProdi("Informatika")
-                      setAngkatan("2023")
-                      setEmail("salomon@student.unud.ac.id")
-                      setPhone("081234567890")
+                      setNama("")
+                      setNim("")
+                      setProdi("")
+                      setAngkatan("")
+                      setEmail("")
+                      setPhone("")
                     }}
                   >
                     Batal

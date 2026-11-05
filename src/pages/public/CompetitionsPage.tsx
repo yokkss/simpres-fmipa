@@ -2,26 +2,38 @@ import React, { useState, useMemo, useRef, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
 import { CompetitionItem } from "../../types"
-import { initialCompetitions } from "../../services/mockData"
 import { PageHeader } from "../../components/common/PageHeader"
 import { CompetitionDetailModal } from "../../components/common/CompetitionDetailModal"
 import { ROUTES } from "../../routes/paths"
+import { getCompetitionStatus } from "../../services/competitionDates"
+import { useCompetitionClock } from "../../hooks/useCompetitionClock"
 
 export interface CompetitionsPageProps {
   items?: CompetitionItem[]
 }
 
 const COMPETITION_CATEGORIES = ["Semua", "Akademik", "Non Akademik"]
+const COMPETITION_PAGE_SIZE = 9
 
 export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
-  items = initialCompetitions,
+  items = [],
 }) => {
   const navigate = useNavigate()
   const [search, setSearch] = useState("")
   const [filter, setFilter] = useState("Semua")
   const [isCategoryOpen, setIsCategoryOpen] = useState(false)
   const [selected, setSelected] = useState<CompetitionItem | null>(null)
+  const [visibleCount, setVisibleCount] = useState(COMPETITION_PAGE_SIZE)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const now = useCompetitionClock(items)
+
+  useEffect(() => {
+    if (selected && getCompetitionStatus(selected, now) !== "active") setSelected(null)
+  }, [selected, now])
+
+  useEffect(() => {
+    setVisibleCount(COMPETITION_PAGE_SIZE)
+  }, [search, filter])
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -58,6 +70,7 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
 
   const filtered = useMemo(() => {
     return items.filter((c) => {
+      if (getCompetitionStatus(c, now) !== "active") return false
       const matchSearch =
         c.title.toLowerCase().includes(search.toLowerCase()) ||
         c.organizer.toLowerCase().includes(search.toLowerCase()) ||
@@ -91,7 +104,7 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
 
       return c.category === filter
     })
-  }, [items, search, filter])
+  }, [items, search, filter, now])
 
   return (
     <>
@@ -209,8 +222,8 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
         {/* Results Count & Reset */}
         <div className="flex items-center gap-3 text-xs text-slate-500 self-end sm:self-auto shrink-0">
           <span>
-            Menampilkan <b className="text-slate-800">{filtered.length}</b>{" "}
-            kompetisi
+            Menampilkan <b className="text-slate-800">{Math.min(visibleCount, filtered.length)}</b>{" "}
+            dari {filtered.length} kompetisi
           </span>
           {(search || filter !== "Semua") && (
             <button
@@ -228,7 +241,7 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
       </div>
 
       <div className="competition-grid listing">
-        {filtered.map((c, i) => {
+        {filtered.slice(0, visibleCount).map((c, i) => {
           const isNonAcademic = (c.category || "").toLowerCase().includes("non")
           const categoryClass = isNonAcademic ? "non-akademik" : "akademik"
           return (
@@ -259,6 +272,24 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
           )
         })}
       </div>
+
+      {filtered.length === 0 && (
+        <p className="text-center text-slate-600 py-8" role="status">
+          {search || filter !== "Semua" ? "Tidak ada lomba aktif yang sesuai pencarian atau kategori." : "Belum ada informasi lomba yang masih dibuka."}
+        </p>
+      )}
+
+      {visibleCount < filtered.length && (
+        <div className="flex justify-center mt-8">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setVisibleCount((count) => count + COMPETITION_PAGE_SIZE)}
+          >
+            Muat lebih banyak
+          </button>
+        </div>
+      )}
 
       {/* Modal Detail Kompetisi */}
       <CompetitionDetailModal

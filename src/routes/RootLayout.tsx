@@ -28,6 +28,10 @@ export const RootLayout: React.FC = () => {
 
   const currentPage = ROUTE_TO_PAGE[location.pathname] || "notFound"
   const isHome = location.pathname === ROUTES.HOME
+  const normalizedPath = location.pathname.toLowerCase().replace(/\/+$/, "") || "/"
+  const isForbidden = role !== "admin" && (
+    normalizedPath === ROUTES.ADMIN || normalizedPath.startsWith(`${ROUTES.ADMIN}/`) || normalizedPath === ROUTES.STATISTICS
+  )
 
   const handleNavigate = (p: Page) => {
     const target = PAGE_TO_ROUTE[p] || ROUTES.HOME
@@ -43,7 +47,7 @@ export const RootLayout: React.FC = () => {
   return (
     <div
       className={`app-shell ${
-        currentPage === "notFound" ? "not-found-layout" : ""
+        currentPage === "notFound" || isForbidden ? "not-found-layout" : ""
       }`}
     >
       {/* Sidebar Drawer */}
@@ -93,7 +97,7 @@ export const RootLayout: React.FC = () => {
         />
 
         {/* Main Content Area with Smooth Feature Transition */}
-        {isHome || currentPage === "notFound" ? (
+        {isHome || currentPage === "notFound" || isForbidden ? (
           <div key={location.pathname} className="page-transition-wrap">
             <Outlet />
           </div>

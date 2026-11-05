@@ -5,6 +5,7 @@ import { PageHeader } from "../../components/common/PageHeader"
 import { StudentProfile } from "../../types"
 import { defaultStudentProfile } from "../../services/mockData"
 import { ROUTES } from "../../routes/paths"
+import { useApp } from "../../context/AppContext"
 
 export interface ProfilMahasiswaProps {
   profile?: StudentProfile
@@ -14,12 +15,22 @@ export interface ProfilMahasiswaProps {
 }
 
 export const ProfilMahasiswa: React.FC<ProfilMahasiswaProps> = ({
-  profile = defaultStudentProfile,
+  profile: propProfile,
   onEditProfile,
   onDownloadSkpi,
   onViewCertificate,
 }) => {
   const navigate = useNavigate()
+  const { currentUser } = useApp()
+
+  const profile: StudentProfile = propProfile || {
+    name: currentUser?.name || "Mahasiswa FMIPA",
+    nim: currentUser?.nim || "—",
+    prodi: currentUser?.prodi || "—",
+    angkatan: currentUser?.entryYear ? String(currentUser.entryYear) : "2024",
+    email: currentUser?.email || "—",
+    verifiedCount: 0,
+  }
   const verifiedList = [
     [
       "Finalis Program Kreativitas Mahasiswa",

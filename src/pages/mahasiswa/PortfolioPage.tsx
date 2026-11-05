@@ -1,18 +1,26 @@
-﻿import React, { useState, useEffect } from "react"
-import { useNavigate } from "react-router-dom"
+import React, { useState, useEffect } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { ROUTES } from "../../routes/paths"
 import { useApp } from "../../context/AppContext"
 import { ReviewItem } from "../../types"
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock"
+import { defaultStudentProfile } from "../../services/mockData"
 
 export const PortfolioPage: React.FC = () => {
   const navigate = useNavigate()
-  const { reviews } = useApp()
+  const location = useLocation()
+  const { reviews, currentUser } = useApp()
 
-  const [activeTab, setActiveTab] = useState<"approved" | "queue">("approved")
-  const [selectedItem, setSelectedItem] = useState<ReviewItem | null>(null)
+  const currentNim = currentUser?.nim || defaultStudentProfile.nim
+  const myReviews = reviews.filter((r) => r.nim === currentNim || (!r.nim && currentUser?.name && r.student === currentUser.name))
+  const requestedId = (location.state as { submissionId?: number } | null)?.submissionId
+  const requestedItem = myReviews.find((item) => item.id === requestedId) ?? null
+  const [activeTab, setActiveTab] = useState<"approved" | "queue">(
+    requestedItem && requestedItem.status !== "Disetujui" ? "queue" : "approved",
+  )
+  const [selectedItem, setSelectedItem] = useState<ReviewItem | null>(requestedItem)
 
   useBodyScrollLock(Boolean(selectedItem))
 
@@ -29,19 +37,11 @@ export const PortfolioPage: React.FC = () => {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [selectedItem])
 
-  // Filter khusus mahasiswa login (Salomon)
-  const myReviews = reviews.filter(
-    (r) =>
-      r.nim === "2308561001" ||
-      r.student.toLowerCase().includes("salomon") ||
-      r.student.toLowerCase().includes("adi pratama"),
-  )
-
   const approvedList = myReviews.filter((r) => r.status === "Disetujui")
   const queueList = myReviews.filter((r) => r.status !== "Disetujui")
 
   const totalPoints = approvedList.reduce(
-    (acc, c) => acc + (c.skpiPoints || 25),
+    (acc, c) => acc + (c.skpiPoints ?? 0),
     0,
   )
 
@@ -70,19 +70,31 @@ export const PortfolioPage: React.FC = () => {
       />
 
       <section className="profile-card">
-        <div className="large-avatar">SL</div>
+        <div className="large-avatar">
+          {currentUser?.name
+            ? currentUser.name
+                .split(" ")
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((n) => n[0].toUpperCase())
+                .join("")
+            : "MH"}
+        </div>
         <div className="profile-main">
-          <h2>Salomon</h2>
+          <h2>{currentUser?.name || "Profil Mahasiswa"}</h2>
+          {approvedList.some((item) => item.skpiPoints == null) && (
+            <p>Poin sebagian prestasi belum ditentukan dan menunggu peninjauan admin.</p>
+          )}
           <div className="profile-meta-block">
-            <p>Program Studi Informatika</p>
-            <p>Angkatan 2023</p>
+            <p>{currentUser?.prodi ? `Program Studi ${currentUser.prodi}` : "Fakultas MIPA"}</p>
+            <p>{currentUser?.entryYear ? `Angkatan ${currentUser.entryYear}` : "Universitas Udayana"}</p>
           </div>
           <div className="profile-info-row">
             <span>
-              NIM <b>2308561001</b>
+              NIM <b>{currentUser?.nim || "—"}</b>
             </span>
             <span>
-              Email <b>salomon@student.unud.ac.id</b>
+              Email <b>{currentUser?.email || "—"}</b>
             </span>
             <span>
               Poin SKPI <b>{totalPoints} Poin</b>
@@ -134,7 +146,7 @@ export const PortfolioPage: React.FC = () => {
             style={{ fontSize: "14px", padding: "8px 16px" }}
           >
             <Icon name="clock" size={16} />
-            <span>Antrean Verifikasi Admin</span>
+            <span>Pengajuan Menunggu & Ditolak</span>
             <span
               className="filter-count-badge"
               style={{
@@ -205,6 +217,7 @@ export const PortfolioPage: React.FC = () => {
                           +{a.skpiPoints} Poin SKPI
                         </span>
                       )}
+                      {a.skpiPoints == null && <span>Poin SKPI belum ditentukan</span>}
                     </div>
                     <h3>{a.title}</h3>
                     <p>

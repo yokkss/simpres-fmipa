@@ -3,6 +3,7 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useRef,
   ReactNode,
 } from "react"
 import {
@@ -12,18 +13,17 @@ import {
   ReviewItem,
   CompetitionSubmissionItem,
   AchievementCategory,
+  CurrentUser,
 } from "../types"
-import {
-  initialCompetitions,
-  initialArticles,
-  initialReviews,
-  initialCompetitionSubmissions,
-} from "../services/mockData"
+import { calculateSkpiPoints, inferSkpiResult } from "../services/skpiPoints"
+import { supabase } from "../services/supabase"
 
-const REVIEWS_STORAGE_KEY = "simpres_reviews_v2"
-const COMPETITIONS_STORAGE_KEY = "simpres_competitions_v2"
-const ARTICLES_STORAGE_KEY = "simpres_articles_v2"
-const COMP_SUBMISSIONS_STORAGE_KEY = "simpres_comp_submissions_v2"
+// Start with a separate prototype namespace; leave the previous browser data intact.
+const REVIEWS_STORAGE_KEY = "simpres_reviews_empty_v1"
+const COMPETITIONS_STORAGE_KEY = "simpres_competitions_empty_v1"
+const ARTICLES_STORAGE_KEY = "simpres_articles_empty_v1"
+const COMP_SUBMISSIONS_STORAGE_KEY = "simpres_comp_submissions_empty_v1"
+const CURRENT_USER_STORAGE_KEY = "simpres_current_user_v1"
 
 const loadFromStorage = <T,>(key: string, fallback: T): T => {
   try {
@@ -38,6 +38,8 @@ const loadFromStorage = <T,>(key: string, fallback: T): T => {
 export interface AppContextType {
   role: Role
   setRole: React.Dispatch<React.SetStateAction<Role>>
+  currentUser: CurrentUser | null
+  setCurrentUser: React.Dispatch<React.SetStateAction<CurrentUser | null>>
   loggedIn: boolean
   mobileNav: boolean
   setMobileNav: React.Dispatch<React.SetStateAction<boolean>>
@@ -68,6 +70,7 @@ export interface AppContextType {
     organizer?: string
     date?: string
     rank?: string
+    skpiResult?: string
     location?: string
     description?: string
     quote?: string
@@ -82,9 +85,10 @@ export interface AppContextType {
     id: number,
     status: ReviewItem["status"],
     notes?: string,
+    skpiResult?: string,
   ) => void
   onAddCompetition: (item: CompetitionItem) => void
-  onPublishNews: (item: ArticleItem, reviewId?: number) => void
+  onPublishNews: (item: ArticleItem, reviewId: number) => boolean
   addCompetitionSubmission: (
     data: Omit<CompetitionSubmissionItem, "id" | "createdAt" | "status">,
   ) => CompetitionSubmissionItem
@@ -98,6 +102,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
   const [role, setRole] = useState<Role>(null)
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(() =>
+    loadFromStorage(CURRENT_USER_STORAGE_KEY, null),
+  )
   const [mobileNav, setMobileNav] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
@@ -105,18 +112,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   const [newSubmission, setNewSubmission] = useState(false)
 
   const [competitionsList, setCompetitionsList] = useState<CompetitionItem[]>(
-    () => loadFromStorage(COMPETITIONS_STORAGE_KEY, initialCompetitions),
+    () => loadFromStorage(COMPETITIONS_STORAGE_KEY, []),
   )
   const [articlesList, setArticlesList] = useState<ArticleItem[]>(() =>
-    loadFromStorage(ARTICLES_STORAGE_KEY, initialArticles),
+    loadFromStorage(ARTICLES_STORAGE_KEY, []),
   )
   const [reviews, setReviews] = useState<ReviewItem[]>(() => {
     const raw = loadFromStorage<ReviewItem[]>(
       REVIEWS_STORAGE_KEY,
-      initialReviews,
+      [],
     )
-    return raw.map((item) =>
-      item.status === "Perlu Perbaikan"
+    return raw.map((item) => {
+      const normalized = item.status === "Perlu Perbaikan"
         ? {
             ...item,
             status: "Ditolak" as const,
@@ -124,13 +131,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
               item.reviewNotes ||
               "Berkas sertifikat tidak memenuhi ketentuan verifikasi FMIPA.",
           }
-        : item,
-    )
+        : item
+      if (normalized.status !== "Disetujui") return normalized
+      const result = normalized.skpiResult || inferSkpiResult(normalized.rank)
+      return { ...normalized, skpiResult: result || undefined, skpiPoints: calculateSkpiPoints(normalized.level, result) ?? undefined }
+    })
   })
+  const publishedReviewIds = useRef(new Set<number>())
   const [competitionSubmissions, setCompetitionSubmissions] = useState<
     CompetitionSubmissionItem[]
   >(() =>
-    loadFromStorage(COMP_SUBMISSIONS_STORAGE_KEY, initialCompetitionSubmissions),
+    loadFromStorage(COMP_SUBMISSIONS_STORAGE_KEY, []),
   )
 
   useEffect(() => {
@@ -171,9 +182,169 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     }
   }, [competitionSubmissions])
 
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(currentUser))
+      } else {
+        localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
+      }
+    } catch (e) {
+      console.error(e)
+    }
+  }, [currentUser])
+
+  useEffect(() => {
+    if (!supabase) return
+
+    const syncUserProfile = async (user: {
+      id: string
+      email?: string
+      user_metadata?: Record<string, unknown>
+    }) => {
+      const meta = user.user_metadata || {}
+      const userEmail = user.email || ""
+      const detectedRole: Role =
+        meta.role === "admin" || userEmail.toLowerCase().includes("admin")
+          ? "admin"
+          : "student"
+
+      let name = (meta.full_name as string) || (meta.name as string) || (userEmail.split("@")[0] || "")
+      let nim = (meta.nim as string) || (/^\d+$/.test(userEmail.split("@")[0]) ? userEmail.split("@")[0] : "")
+      let prodi = (meta.prodi as string) || ""
+      let entryYear = meta.entry_year ? Number(meta.entry_year) : undefined
+
+      if (supabase) {
+        try {
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("user_id", user.id)
+            .maybeSingle()
+          if (prof?.full_name) {
+            name = prof.full_name
+          }
+
+          if (detectedRole === "student") {
+            const { data: std } = await supabase
+              .from("student_profiles")
+              .select("nim, program_study, entry_year")
+              .eq("user_id", user.id)
+              .maybeSingle()
+            if (std) {
+              nim = std.nim
+              prodi = std.program_study
+              entryYear = std.entry_year
+            }
+          }
+        } catch (err) {
+          console.error("Failed to query profile:", err)
+        }
+      }
+
+      const resolvedUser: CurrentUser = {
+        id: user.id,
+        name: name || (detectedRole === "admin" ? "Administrator FMIPA" : "Mahasiswa FMIPA"),
+        email: userEmail,
+        nim,
+        prodi,
+        entryYear,
+        role: detectedRole,
+      }
+
+      setCurrentUser(resolvedUser)
+      setRole(detectedRole)
+    }
+
+    // Sinkronkan status Auth Supabase saat inisialisasi
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        syncUserProfile(session.user)
+      }
+    })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        syncUserProfile(session.user)
+      } else {
+        setCurrentUser(null)
+        setRole(null)
+      }
+    })
+
+    // Ambil data kompetisi publik dari Supabase jika tersedia
+    supabase
+      .from("published_competitions")
+      .select("*")
+      .then(({ data, error }) => {
+        if (!error && data && data.length > 0) {
+          const mapped: CompetitionItem[] = data.map((c) => ({
+            id: c.id,
+            title: c.title,
+            category: c.category,
+            deadline: new Date(c.deadline_at).toLocaleDateString("id-ID", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            }),
+            deadlineAt: c.deadline_at,
+            organizer: c.organizer,
+            description: c.description,
+            link: c.official_link,
+          }))
+          setCompetitionsList(mapped)
+        }
+      })
+
+    // Ambil data warta berita prestasi dari Supabase jika tersedia
+    supabase
+      .from("published_news")
+      .select("*")
+      .then(({ data, error }) => {
+        if (!error && data && data.length > 0) {
+          const mapped: ArticleItem[] = data.map((n) => ({
+            id: n.id,
+            title: n.title,
+            date: new Date(n.published_at).toLocaleDateString("id-ID", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            }),
+            category: n.category,
+            student: n.public_student_name || "Mahasiswa FMIPA",
+            program: n.public_program_study || "",
+            award: n.award || "",
+            event: n.event_name || "",
+            level: n.level || "",
+            image:
+              "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
+            credit: n.photo_credit,
+            description: n.body,
+            quote: n.quote,
+          }))
+          setArticlesList(mapped)
+        }
+      })
+
+    return () => {
+      subscription.unsubscribe()
+    }
+  }, [])
+
   const loggedIn = role !== null
 
   const logout = () => {
+    try {
+      localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
+    } catch (e) {
+      console.error(e)
+    }
+    if (supabase) {
+      supabase.auth.signOut().catch(() => {})
+    }
+    setCurrentUser(null)
     setRole(null)
   }
 
@@ -185,6 +356,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     organizer?: string
     date?: string
     rank?: string
+    skpiResult?: string
     location?: string
     description?: string
     quote?: string
@@ -198,9 +370,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     setNewSubmission(true)
     const newItem: ReviewItem = {
       id: Date.now(),
-      student: data.studentName || "Salomon",
-      nim: data.nim || "2308561001",
-      prodi: data.prodi || "Informatika",
+      student: data.studentName || currentUser?.name || "Mahasiswa FMIPA",
+      nim: data.nim || currentUser?.nim || "—",
+      prodi: data.prodi || currentUser?.prodi || "—",
       title: data.title,
       event: data.event || data.title,
       category: data.category,
@@ -216,9 +388,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       quote: data.quote || "",
       organizer: data.organizer || "Universitas Udayana",
       rank: data.rank || "Penerima Penghargaan",
+      skpiResult: data.skpiResult,
       location: data.location || "Kampus Sudirman / Online",
       status: "Menunggu",
-      filesCount: data.filesCount || 1,
+      filesCount: data.filesCount ?? 1,
       createdAt: new Date().toISOString(),
     }
     setReviews((prev) => [newItem, ...prev])
@@ -229,6 +402,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     id: number,
     status: ReviewItem["status"],
     notes?: string,
+    skpiResult?: string,
   ) => {
     setReviews((current) =>
       current.map((item) => {
@@ -237,15 +411,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         if (notes !== undefined) {
           updated.reviewNotes = notes
         }
-        if (status === "Disetujui" && !item.skpiPoints) {
-          updated.skpiPoints =
-            item.level === "Internasional"
-              ? 50
-              : item.level === "Nasional"
-                ? 35
-                : item.level === "Regional"
-                  ? 25
-                  : 20
+        if (status === "Disetujui") {
+          const result = skpiResult || item.skpiResult || inferSkpiResult(item.rank)
+          updated.skpiResult = result || undefined
+          updated.skpiPoints = calculateSkpiPoints(item.level, result) ?? undefined
         }
         return updated
       }),
@@ -256,15 +425,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     setCompetitionsList((prev) => [item, ...prev])
   }
 
-  const onPublishNews = (newArticle: ArticleItem, reviewId?: number) => {
-    setArticlesList((prev) => [newArticle, ...prev])
-    if (reviewId) {
-      setReviews((current) =>
-        current.map((item) =>
-          item.id === reviewId ? { ...item, publishedAsNews: true } : item,
-        ),
-      )
-    }
+  const onPublishNews = (newArticle: ArticleItem, reviewId: number): boolean => {
+    const review = reviews.find((item) => item.id === reviewId)
+    if (!review || review.status !== "Disetujui" || review.publishedAsNews ||
+        articlesList.some((article) => article.reviewId === reviewId) ||
+        publishedReviewIds.current.has(reviewId)) return false
+    publishedReviewIds.current.add(reviewId)
+    setArticlesList((prev) => [{ ...newArticle, reviewId }, ...prev])
+    setReviews((current) =>
+      current.map((item) =>
+        item.id === reviewId ? { ...item, publishedAsNews: true } : item,
+      ),
+    )
+    return true
   }
 
   const addCompetitionSubmission = (
@@ -325,6 +498,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         title: target.title,
         category: target.category,
         deadline: formattedDeadline,
+        deadlineAt: target.deadline,
         organizer: target.institutionName || target.submitterName,
         color: randomColor,
         description: target.description,
@@ -354,6 +528,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       value={{
         role,
         setRole,
+        currentUser,
+        setCurrentUser,
         loggedIn,
         mobileNav,
         setMobileNav,

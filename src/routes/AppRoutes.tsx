@@ -60,9 +60,10 @@ export const AppRoutes: React.FC = () => {
               loggedIn={loggedIn}
               role={role}
               onLogin={openLogin}
-              publicAchievements={reviews
-                .filter((item) => item.status === "Disetujui")
-                .map((item) => item.title)}
+              onSelectSubmission={(id) => {
+                navigate(ROUTES.PORTFOLIO, { state: { submissionId: id } })
+                window.scrollTo({ top: 0, behavior: "smooth" })
+              }}
               competitions={competitionsList}
               articles={articlesList}
               reviews={reviews}
@@ -89,7 +90,7 @@ export const AppRoutes: React.FC = () => {
             role === "admin" ? (
               <StatistikPage />
             ) : (
-              <Navigate to={ROUTES.HOME} replace />
+              <NotFoundPage forbidden />
             )
           }
         />
@@ -98,9 +99,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path="ajukan"
           element={
-            role === "admin" ? (
-              <Navigate to={ROUTES.ADMIN} replace />
-            ) : (
+            role === "student" ? (
               <FormTambahPrestasi
                 onSuccess={(data) => {
                   handleNewSubmission(data)
@@ -112,6 +111,8 @@ export const AppRoutes: React.FC = () => {
                   window.scrollTo({ top: 0, behavior: "smooth" })
                 }}
               />
+            ) : (
+              <Navigate to={role === "admin" ? ROUTES.ADMIN : ROUTES.HOME} replace />
             )
           }
         />
@@ -155,7 +156,7 @@ export const AppRoutes: React.FC = () => {
                 initialTab="verification"
               />
             ) : (
-              <Navigate to={ROUTES.HOME} replace />
+              <NotFoundPage forbidden />
             )
           }
         />
@@ -175,7 +176,7 @@ export const AppRoutes: React.FC = () => {
                 initialTab="analytics"
               />
             ) : (
-              <Navigate to={ROUTES.HOME} replace />
+              <NotFoundPage forbidden />
             )
           }
         />
@@ -195,10 +196,12 @@ export const AppRoutes: React.FC = () => {
                 initialTab="competitionSubmissions"
               />
             ) : (
-              <Navigate to={ROUTES.HOME} replace />
+              <NotFoundPage forbidden />
             )
           }
         />
+
+        <Route path="admin/*" element={<NotFoundPage forbidden={role !== "admin"} />} />
 
         {/* Halaman 404 Not Found untuk Rute Tidak Dikenal */}
         <Route path="*" element={<NotFoundPage />} />

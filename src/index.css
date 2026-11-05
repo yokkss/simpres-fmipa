@@ -1957,6 +1957,40 @@ td small {
   margin-top: 4px;
 }
 
+/* Readable typography for the news preview on the home page. */
+#index-articles .section-head p {
+  color: #526174;
+  line-height: 1.6;
+}
+
+:is(#index-articles, .news-list-page) article h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+:is(#index-articles, .news-list-page) .news-student-name {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+:is(#index-articles, .news-list-page) .news-student-detail {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #526174;
+}
+
+:is(#index-articles, .news-list-page) article p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+:is(#index-articles, .news-list-page) .news-card-date {
+  font-size: 12px;
+  color: #64748b;
+}
+
 .news-list {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

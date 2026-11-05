@@ -1,0 +1,38 @@
+# Panduan rancangan bootstrap admin pertama
+
+Migrasi `migrations/20261105052709_bootstrap_first_admin.sql` diterapkan di proyek pengembangan dengan versi remote yang sama. Uji SQL dummy transaksi tunggal dan rollback lulus, sedangkan uji dua koneksi belum dilakukan. Migrasi hanya menyiapkan fungsi privat database dan audit; tidak membuat akun, tidak menetapkan password, dan tidak mengonfigurasi Auth/email. Jangan kirim ID Administrator, password, token, kunci, tautan verifikasi, atau secret melalui chat, log, tiket, atau file kode.
+
+## Wewenang dan batas
+
+- Pembuatan Auth harus melalui Dashboard Supabase atau alat operasional tepercaya dengan akses Auth Admin; kunci istimewa tidak boleh sampai ke frontend. Operator harus ditunjuk dan identitasnya dicatat pada sistem audit operasional.
+- Bootstrap memerlukan pemilik fungsi/database atau operator database yang secara eksplisit diberi EXECUTE dan semua hak tabel/fungsi yang dibutuhkan. Fungsi berada di schema privat, `SECURITY INVOKER`, tanpa grant kepada PUBLIC, anon, authenticated atau service_role. Jangan mengekspos schema privat atau memberi hak luas kepada service_role hanya agar bootstrap berjalan.
+- `session_user` yang disimpan bisa berupa role database bersama, bukan identitas manusia. Catat referensi otorisasi nonrahasia yang menghubungkan event ke audit eksternal dengan operator sebenarnya. Referensi bukan password, username login, token, atau secret. Audit di database dan audit eksternal harus sama-sama dilindungi.
+- Lock global menyelaraskan bootstrap dengan `set_staff_role` dan RPC pengelolaan ID yang memakainya. Operator berprivilege tinggi yang menulis langsung, mematikan trigger, memalsukan klaim atau mengubah Auth/skema bisa melewati perlindungan ini; batasi dan audit jalur tersebut. Lock tidak menggantikan kebijakan operasional.
+
+## Urutan yang direncanakan
+
+1. Pastikan project reference, organisasi, lingkungan pengembangan dan otorisasi. Periksa bahwa belum ada baris admin aktif, termasuk admin yang emailnya belum terverifikasi. Jika ada, hentikan; jangan mengubah peran atau menghapus akun untuk memaksa bootstrap.
+2. Operator membuat identitas Auth dengan email asli dan password melalui antarmuka resmi yang memang mendukungnya atau alat server tepercaya. Pengelola memasukkan data langsung ke antarmuka tersebut, bukan melalui chat, argumen command line, file migrasi atau log. Password hanya dikelola Supabase Auth; admin sebaiknya mengganti password awal melalui alur aman.
+3. Pemilik email membuktikan kepemilikannya melalui mekanisme verifikasi sungguhan yang dirancang dan diuji untuk akun yang dibuat secara administratif. `auth.admin.createUser` tidak otomatis mengirim email konfirmasi; jangan menganggap pesan reset atau pengisian `email_confirmed_at` secara manual sebagai bukti. Cara pengiriman dan konfirmasi untuk alur ini **belum diimplementasikan atau diuji**. SMTP bawaan Supabase terbatas; penyedia email masih harus dipilih. Jangan aktifkan admin sebelum `email_confirmed_at` terisi melalui proses valid.
+4. Periksa UUID Auth yang benar, email sudah terverifikasi, tidak ada profil mahasiswa atau peran staf pada akun tersebut, serta ID Administrator yang dinormalisasi belum terpakai. Periksa pula adanya profil yang sudah ada tanpa mengubahnya; fungsi mempertahankan nama profil yang ada. Pilih referensi otorisasi nonrahasia untuk audit.
+5. Pada koneksi database tepercaya dan transaksi `READ COMMITTED`, operator yang memiliki hak memanggil `simpres_private.bootstrap_first_admin` dengan UUID Auth, nama profil jika dibutuhkan, ID Administrator, dan referensi otorisasi. Gunakan parameter terikat yang tidak dicatat log, bukan interpolasi perintah. Fungsi mengambil lock global, memeriksa ulang semua syarat, mengunci baris Auth, lalu membuat profil bila belum ada, peran admin aktif, ID, dan event audit dalam transaksi yang sama. Constraint ID tertunda diperiksa saat commit. Jika ada kesalahan, rollback dan periksa status; jangan mengulang tanpa pemeriksaan.
+6. Setelah commit, periksa secara privat: satu admin aktif terverifikasi, tidak ada profil mahasiswa untuk UUID tersebut, satu ID sesuai normalisasi, event bootstrap dan event ID tercatat, dan tidak ada password/secret dalam data audit. Admin dan petugas nantinya memakai pilihan login Administrator yang sama; login ID dan penerbitan sesi masih belum dibuat sehingga belum dapat diuji ujung ke ujung.
+7. Admin yang sudah aktif dapat mengelola staf lain melalui fungsi peran/ID yang ada setelah layanan dan antarmuka operasional dibuat. Proses pembuatan Auth dan verifikasi staf berikutnya masih membutuhkan implementasi sendiri.
+
+## Kegagalan sebagian dan konflik
+
+- Auth dibuat tetapi verifikasi belum selesai: tunggu atau ulangi proses verifikasi yang telah diuji. Jangan buat identitas baru hanya karena email terlambat.
+- Auth terverifikasi tetapi bootstrap belum commit: periksa UUID, profil, peran, ID dan audit; ulangi dengan identitas yang sama setelah masalah diselesaikan. Jika transaksi gagal, seluruh perubahan di dalam transaksi bootstrap harus rollback; identitas Auth yang dibuat sebelumnya tetap ada.
+- Jika koneksi terputus saat commit dan hasil tidak diketahui, periksa status database dan audit terlebih dahulu; jangan mencoba ulang secara membabi buta. Jika admin sudah ada atau target punya staf/mahasiswa, berhenti dan minta keputusan; tidak ada konversi/hapus otomatis.
+- Duplikat ID, email belum terverifikasi, akun mahasiswa, peran staf yang sudah ada, atau admin aktif harus menyebabkan kegagalan. Perubahan email/nonaktif Auth di luar jalur bootstrap dan operator istimewa memerlukan prosedur pemulihan dan audit tersendiri.
+
+## Rencana uji sebelum penggunaan
+
+1. Pada database uji, validasi sintaks migrasi dan grants: anon, authenticated dan service_role tidak dapat menjalankan fungsi atau membaca audit; operator yang diizinkan dapat, hanya pada `READ COMMITTED` dan tanpa klaim pengguna.
+2. Uji akun Auth terverifikasi/nonterverifikasi, email kosong, UUID tidak ada, mahasiswa, staf aktif/nonaktif yang sudah ada, admin aktif dengan email terverifikasi atau tidak, ID tidak valid/duplikat, dan referensi/nama kosong. Tidak boleh ada perubahan parsial atau audit sukses untuk transaksi gagal.
+3. Uji keberhasilan dengan dan tanpa profil yang sudah ada; pastikan profil lama tidak ditimpa, status admin, pemetaan ID ternormalisasi, trigger pemisahan akun dan event audit benar, serta perubahan dibatalkan jika transaksi di-rollback atau constraint tertunda gagal.
+4. Dengan dua koneksi PostgreSQL, mulai dua bootstrap untuk UUID berbeda dan tahan transaksi pertama. Setelah commit pertama, yang kedua harus menolak karena admin aktif; ulangi dengan rollback pertama sehingga kedua boleh melanjutkan. Uji juga bootstrap bersaing dengan pembuatan profil mahasiswa dan fungsi pengelolaan staf; hasil akhir tidak boleh melanggar pemisahan akun atau menyisakan ID tanpa peran.
+5. Uji kegagalan/tenggat dan pemulihan hasil commit yang tidak diketahui, serta coba isolasi `REPEATABLE READ` dan `SERIALIZABLE` yang harus ditolak. Pastikan semua hasil dan data uji ditangani sesuai kebijakan proyek.
+6. Gunakan pemeriksaan statis `node supabase/tests/check-bootstrap-migration.mjs` hanya sebagai pemeriksaan teks, bukan bukti keamanan atau konkurensi. Uji Auth, email, sesi, Storage, audit RLS, dan fungsi `SECURITY DEFINER` yang ada dilakukan terpisah.
+
+Referensi: [Supabase createUser](https://supabase.com/docs/reference/javascript/auth-admin-createuser), [autentikasi password](https://supabase.com/docs/guides/auth/passwords), [SMTP](https://supabase.com/docs/guides/auth/auth-smtp).

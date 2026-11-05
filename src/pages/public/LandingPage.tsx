@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import Icon from "../../components/ui/Icon"
 import { AksiHero } from "../../components/common/AksiHero"
 import {
@@ -8,14 +8,12 @@ import {
   IconName,
   ReviewItem,
 } from "../../types"
-import {
-  initialCompetitions,
-  initialArticles,
-  initialReviews,
-} from "../../services/mockData"
+import { defaultStudentProfile } from "../../services/mockData"
 import NewsCard from "../../components/common/NewsCard"
 import NewsDetailModal from "../../components/common/NewsDetailModal"
 import CompetitionDetailModal from "../../components/common/CompetitionDetailModal"
+import { getCompetitionStatus, parseCompetitionDeadline } from "../../services/competitionDates"
+import { useCompetitionClock } from "../../hooks/useCompetitionClock"
 
 export interface LandingPageProps {
   onNavigate?: (page: string) => void
@@ -23,8 +21,8 @@ export interface LandingPageProps {
   loggedIn?: boolean
   role?: Role
   onLogin?: () => void
+  onSelectSubmission?: (id: number) => void
   onLogout?: () => void
-  publicAchievements?: string[]
   competitions?: CompetitionItem[]
   articles?: ArticleItem[]
   reviews?: ReviewItem[]
@@ -36,31 +34,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   loggedIn = false,
   role = null,
   onLogin = () => {},
-  publicAchievements = [
-    "Juara 1 Kejuaraan Pencak Silat",
-    "Juara 1 Lomba Inovasi Energi Terbarukan",
-  ],
-  competitions = initialCompetitions,
-  articles = initialArticles,
-  reviews = initialReviews,
+  onSelectSubmission = () => {},
+  competitions = [],
+  articles = [],
+  reviews = [],
 }) => {
   const [selectedArticle, setSelectedArticle] = useState<ArticleItem | null>(
     null,
   )
   const [selectedCompetition, setSelectedCompetition] =
     useState<CompetitionItem | null>(null)
+  const competitionNow = useCompetitionClock(competitions)
+  useEffect(() => {
+    if (selectedCompetition && getCompetitionStatus(selectedCompetition, competitionNow) !== "active") setSelectedCompetition(null)
+  }, [selectedCompetition, competitionNow])
 
   const studentReviews = reviews.filter(
-    (r) =>
-      r.nim === "2308561001" ||
-      r.student.toLowerCase().includes("salomon") ||
-      r.student.toLowerCase().includes("adi pratama"),
+    (r) => r.nim === defaultStudentProfile.nim,
   )
 
-  const totalCount = reviews.length
-  const pendingCount = reviews.filter((r) => r.status === "Menunggu").length
-  const approvedCount = reviews.filter((r) => r.status === "Disetujui").length
-  const rejectedCount = reviews.filter((r) => r.status === "Ditolak").length
+  const totalCount = studentReviews.length
+  const pendingCount = studentReviews.filter((r) => r.status === "Menunggu").length
+  const approvedCount = studentReviews.filter((r) => r.status === "Disetujui").length
+  const rejectedCount = studentReviews.filter((r) => r.status === "Ditolak").length
+  const activeCompetitions = competitions
+    .map((item) => ({ item, deadline: parseCompetitionDeadline(item.deadlineAt || item.deadline) }))
+    .filter((entry): entry is { item: CompetitionItem; deadline: number } => entry.deadline !== null && entry.deadline >= competitionNow)
+    .sort((a, b) => a.deadline - b.deadline)
+    .slice(0, 3)
 
   const stats = [
     {
@@ -258,8 +259,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               color: "#64748b",
                             }}
                           >
-                            Belum ada riwayat pengajuan prestasi. Klik "Ajukan
-                            Prestasi" untuk memulai!
+                            <p>Belum ada pengajuan prestasi. Ajukan prestasi pertama Anda untuk memulai.</p>
+                            <button
+                              type="button"
+                              className="primary"
+                              style={{ marginTop: "12px" }}
+                              onClick={() => onNavigate("submit")}
+                            >
+                              Ajukan Prestasi
+                            </button>
                           </td>
                         </tr>
                       ) : (
@@ -299,7 +307,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             <td className="cell-action">
                               <button
                                 className="detail-link"
-                                onClick={() => onNavigate("portfolio")}
+                                onClick={() => onSelectSubmission(item.id)}
                               >
                                 Lihat Detail <Icon name="arrow" size={14} />
                               </button>
@@ -358,46 +366,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           )}
 
-          {/* Guest Verified Achievements */}
-          {!loggedIn && publicAchievements.length > 0 && (
-            <section className="card public-achievements">
-              <div className="section-head">
-                <div>
-                  <h2>Prestasi Terverifikasi</h2>
-                  <p>
-                    Prestasi mahasiswa FMIPA yang telah diverifikasi dan
-                    disahkan oleh administrator.
-                  </p>
-                </div>
-                <span className="verified-label">
-                  <Icon name="check" size={14} /> Terverifikasi Resmi
-                </span>
-              </div>
-              {publicAchievements.map((name) => (
-                <div className="public-achievement" key={name}>
-                  <span>
-                    <Icon name="award" size={22} />
-                  </span>
-                  <div>
-                    <b>{name}</b>
-                    <p>
-                      Dokumen dan sertifikat telah dinyatakan autentik oleh tim
-                      kemahasiswaan FMIPA Universitas Udayana.
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
           {/* Rekomendasi Lomba */}
           <section className="section-block">
             <div className="section-head" style={{ paddingInline: 0 }}>
               <div>
-                <h2>Rekomendasi Lomba Unggulan</h2>
+                <h2>Lomba Terbaru</h2>
                 <p>
-                  Peluang kompetisi terbaru yang relevan untuk civitas akademika
-                  FMIPA.
+                  Kompetisi yang masih dibuka, diurutkan berdasarkan batas pendaftaran terdekat.
                 </p>
               </div>
               <button
@@ -411,7 +386,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
             </div>
             <div className="competition-grid">
-              {competitions.map((c, i) => {
+              {activeCompetitions.map(({ item: c }, i) => {
                 const isNonAcademic = (c.category || "").toLowerCase().includes("non")
                 const categoryClass = isNonAcademic ? "non-akademik" : "akademik"
                 return (
@@ -445,6 +420,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 )
               })}
             </div>
+            {activeCompetitions.length === 0 && (
+              <p>Belum ada informasi lomba yang masih dibuka.</p>
+            )}
           </section>
 
           {/* Berita Prestasi Terbaru */}
@@ -475,10 +453,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <NewsCard
                   key={a.title + i}
                   item={a}
+                  separateStudentDetails
                   onSelect={(item) => setSelectedArticle(item)}
                 />
               ))}
             </div>
+            {articles.length === 0 && <p>Belum ada berita prestasi yang diterbitkan.</p>}
           </section>
         </div>
       </div>

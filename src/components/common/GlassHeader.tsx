@@ -23,9 +23,23 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
   setPage,
   currentPage,
 }) => {
-  const { reviews, competitionSubmissions } = useApp()
+  const { reviews, competitionSubmissions, currentUser } = useApp()
   const pendingAchievements = reviews.filter((i) => i.status === "Menunggu").length
   const pendingCompetitions = competitionSubmissions.filter((i) => i.status === "pending").length
+
+  const avatarInitials = currentUser?.name
+    ? currentUser.name
+        .split(" ")
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((n) => n[0].toUpperCase())
+        .join("")
+    : role === "admin"
+      ? "AD"
+      : "MH"
+
+  const displayName =
+    currentUser?.name || (role === "admin" ? "Admin FMIPA" : "Mahasiswa FMIPA")
 
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -297,10 +311,10 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                   aria-label="Menu akun profil"
                 >
                   <span className="glass-avatar">
-                    {role === "admin" ? "AD" : "SL"}
+                    {avatarInitials}
                   </span>
                   <span className="glass-profile-name">
-                    {role === "admin" ? "Admin FMIPA" : "Salomon"}
+                    {displayName}
                   </span>
                   <span
                     className={`glass-chevron ${profileOpen ? "rotate" : ""}`}
@@ -312,15 +326,11 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                 {profileOpen && (
                   <div className="popover profile-popover">
                     <div className="profile-popover-header">
-                      <b>
-                        {role === "admin"
-                          ? "Administrator FMIPA"
-                          : "Salomon"}
-                      </b>
+                      <b>{displayName}</b>
                       <small>
                         {role === "admin"
-                          ? "ID: ADMIN-FMIPA"
-                          : "NIM: 2308561001"}
+                          ? (currentUser?.email || "ID: ADMIN-FMIPA")
+                          : currentUser?.nim ? `NIM: ${currentUser.nim}` : (currentUser?.email || "Mahasiswa FMIPA")}
                       </small>
                     </div>
                     <div className="profile-popover-divider" />

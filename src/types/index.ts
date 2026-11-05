@@ -35,6 +35,7 @@ export interface CompetitionItem {
   title: string
   category: string
   deadline: string
+  deadlineAt?: string
   organizer: string
   color?: string
   description?: string
@@ -43,6 +44,8 @@ export interface CompetitionItem {
 
 export interface ArticleItem {
   id?: number
+  reviewId?: number
+  publishedAt?: string
   title: string
   date: string
   category: string
@@ -76,12 +79,23 @@ export interface ReviewItem {
   status: AchievementStatus
   publishedAsNews?: boolean
   skpiPoints?: number
+  skpiResult?: string
   reviewNotes?: string
   event?: string
   rank?: string
   location?: string
   filesCount?: number
   createdAt?: string
+}
+
+export interface CurrentUser {
+  id: string
+  name: string
+  email: string
+  nim?: string
+  prodi?: string
+  entryYear?: number
+  role: Role
 }
 
 export interface StudentProfile {

@@ -11,6 +11,26 @@ import {
 } from "../../types"
 import { useApp } from "../../context/AppContext"
 import { ROUTES } from "../../routes/paths"
+import { mockStudentsList } from "../../services/mockData"
+import { getCompetitionStatus } from "../../services/competitionDates"
+import { useCompetitionClock } from "../../hooks/useCompetitionClock"
+import { calculateSkpiPoints, inferSkpiResult, SKPI_RESULTS } from "../../services/skpiPoints"
+
+const PAGE_SIZE = 10
+
+const Pagination: React.FC<{ page: number; total: number; onChange: (page: number) => void }> = ({ page, total, onChange }) => {
+  const pages = Math.ceil(total / PAGE_SIZE)
+  if (pages <= 1) return null
+  return (
+    <nav aria-label="Pilih halaman" style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "8px", padding: "20px" }}>
+      {Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
+        <button key={number} type="button" className={number === page ? "primary" : "secondary"} aria-current={number === page ? "page" : undefined} onClick={() => onChange(number)}>
+          {number}
+        </button>
+      ))}
+    </nav>
+  )
+}
 
 export interface AdminPanelProps {
   items: ReviewItem[]
@@ -18,11 +38,12 @@ export interface AdminPanelProps {
     id: number,
     status: ReviewItem["status"],
     notes?: string,
+    skpiResult?: string,
   ) => void
   competitions: CompetitionItem[]
   onAddCompetition: (item: CompetitionItem) => void
   articles: ArticleItem[]
-  onPublishNews: (item: ArticleItem, reviewId?: number) => void
+  onPublishNews: (item: ArticleItem, reviewId: number) => boolean
   initialTab?: "verification" | "competitionSubmissions" | "publishNews" | "publishCompetition" | "analytics"
 }
 
@@ -56,14 +77,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [categoryFilter, setCategoryFilter] = useState("Semua Kategori")
   const [selected, setSelected] = useState<ReviewItem | null>(null)
   const [adminNote, setAdminNote] = useState("")
+  const [reviewSkpiResult, setReviewSkpiResult] = useState("")
   const [confirmRejectReviewModal, setConfirmRejectReviewModal] = useState<ReviewItem | null>(null)
   const [reviewRejectReason, setReviewRejectReason] = useState("")
 
   useEffect(() => {
     if (selected) {
       setAdminNote(selected.reviewNotes || "")
+      setReviewSkpiResult(selected.skpiResult || inferSkpiResult(selected.rank) || "")
     } else {
       setAdminNote("")
+      setReviewSkpiResult("")
     }
   }, [selected])
 
@@ -73,6 +97,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newsCategory, setNewsCategory] = useState("Akademik")
   const [newsDesc, setNewsDesc] = useState("")
   const [newsPhoto, setNewsPhoto] = useState("")
+  const [newsAngkatan, setNewsAngkatan] = useState("")
   const [previewPublishedArticle, setPreviewPublishedArticle] =
     useState<ArticleItem | null>(null)
 
@@ -80,6 +105,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [compModalOpen, setCompModalOpen] = useState(false)
   const [compSearchQuery, setCompSearchQuery] = useState("")
   const [compCategoryFilter, setCompCategoryFilter] = useState("Semua")
+  const [compStatusFilter, setCompStatusFilter] = useState("Semua")
+  const competitionNow = useCompetitionClock(competitions)
   const [previewCompItem, setPreviewCompItem] =
     useState<CompetitionItem | null>(null)
   const [compTitle, setCompTitle] = useState("")
@@ -137,7 +164,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [isCompSubCategoryOpen])
 
   const openNewsPublishModal = (item: ReviewItem) => {
+    if (item.publishedAsNews) return
     setNewsModalItem(item)
+    setNewsAngkatan(mockStudentsList.find((student) => student.nim === item.nim)?.angkatan || "")
     setNewsTitle(`Mahasiswa FMIPA ${item.student} Raih ${item.title}`)
     setNewsCategory(item.category || "Akademik dan Ilmiah")
     setNewsDesc(
@@ -157,12 +186,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleNewsSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newsModalItem) return
+    const publishedAt = new Date().toISOString()
     const newArticle: ArticleItem = {
       title: newsTitle,
-      date: "Hari ini",
+      publishedAt,
+      date: new Date(publishedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }),
       category: newsCategory,
       student: newsModalItem.student,
-      program: `${newsModalItem.prodi || "Informatika"} • Angkatan 2023`,
+      program: `${newsModalItem.prodi || "FMIPA"} • Angkatan ${newsAngkatan.trim()}`,
       award: newsModalItem.title,
       event: newsModalItem.title,
       level: newsModalItem.level,
@@ -170,7 +201,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       credit: "Dokumentasi Pribadi Mahasiswa / FMIPA",
       description: newsDesc,
     }
-    onPublishNews(newArticle, newsModalItem.id)
+    if (!onPublishNews(newArticle, newsModalItem.id)) {
+      setToastMessage("Berita tidak dapat diterbitkan karena prestasi sudah terbit atau belum disetujui.")
+      setNewsModalItem(null)
+      setTimeout(() => setToastMessage(null), 4000)
+      return
+    }
     setToastMessage(
       `Berita prestasi "${newsTitle}" berhasil diterbitkan ke portal!`,
     )
@@ -186,6 +222,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       title: compTitle,
       category: compCategory,
       deadline: compDeadline,
+      deadlineAt: compDeadline,
       organizer: compOrganizer,
       color: compColor,
       description:
@@ -203,6 +240,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }
 
   const [searchQuery, setSearchQuery] = useState("")
+  const [reviewPage, setReviewPage] = useState(1)
+  const [competitionPage, setCompetitionPage] = useState(1)
+
+  useEffect(() => { setReviewPage(1) }, [searchQuery, filter, categoryFilter])
+  useEffect(() => { setCompetitionPage(1) }, [compSubSearch, compSubFilter, compSubCategory])
 
   const visible = items.filter((item) => {
     const matchesStatus = filter === "Semua" || item.status === filter
@@ -218,7 +260,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     return matchesStatus && matchesCategory && matchesSearch
   })
 
+  const visibleCompetitionSubmissions = competitionSubmissions.filter((s) => {
+    const q = compSubSearch.toLowerCase().trim()
+    const matchesSearch = !q || s.title.toLowerCase().includes(q) || s.submitterName.toLowerCase().includes(q) || s.submitterEmail.toLowerCase().includes(q) || (s.institutionName && s.institutionName.toLowerCase().includes(q))
+    if (!matchesSearch) return false
+    const matchesStatus = compSubFilter === "Semua" || (compSubFilter === "pending" && s.status === "pending") || (compSubFilter === "approved" && (s.status === "approved" || s.status === "published")) || (compSubFilter === "rejected" && s.status === "rejected")
+    const matchesCat = compSubCategory === "Semua Kategori" || (s.category && (compSubCategory === "Akademik" ? s.category.toLowerCase() === "akademik" : s.category.toLowerCase().includes("non")))
+    return matchesStatus && matchesCat
+  })
+  const currentReviewPage = Math.min(reviewPage, Math.max(1, Math.ceil(visible.length / PAGE_SIZE)))
+  const currentCompetitionPage = Math.min(competitionPage, Math.max(1, Math.ceil(visibleCompetitionSubmissions.length / PAGE_SIZE)))
+
   const approvedItems = items.filter((item) => item.status === "Disetujui")
+  const filteredCompetitions = competitions.filter((c) => {
+    const q = compSearchQuery.toLowerCase().trim()
+    const matchesQuery = !q || c.title.toLowerCase().includes(q) || c.organizer.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
+    const matchesCategory = compCategoryFilter === "Semua" || c.category.toLowerCase() === compCategoryFilter.toLowerCase()
+    const status = getCompetitionStatus(c, competitionNow)
+    const matchesStatus = compStatusFilter === "Semua" ||
+      (compStatusFilter === "Aktif" && status === "active") ||
+      (compStatusFilter === "Arsip" && status === "archived") ||
+      (compStatusFilter === "Tanggal perlu diperiksa" && status === "invalid")
+    return matchesQuery && matchesCategory && matchesStatus
+  })
 
   // Chart analytics 7 hari terakhir
   const uploads7Days = [14, 22, 18, 31, 27, 38, 41]
@@ -607,6 +671,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <table className="verification-modern-table">
                     <thead>
                       <tr>
+                        <th scope="col" style={{ width: "56px" }}>No.</th>
                         <th style={{ width: "240px" }}>Mahasiswa</th>
                         <th>Prestasi & Tanggal</th>
                         <th style={{ width: "125px" }}>Kategori</th>
@@ -619,8 +684,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {visible.map((item) => (
+                      {visible.slice((currentReviewPage - 1) * PAGE_SIZE, currentReviewPage * PAGE_SIZE).map((item, index) => (
                         <tr key={item.id} className="verification-item-row">
+                          <td>{(currentReviewPage - 1) * PAGE_SIZE + index + 1}</td>
                           <td>
                             <div className="student-profile-cell">
                               <div className="student-avatar-wrap">
@@ -756,7 +822,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 <Icon name="file" size={14} />
                                 <span>Tinjau</span>
                               </button>
-                              {item.status === "Disetujui" && (
+                              {item.status === "Disetujui" && !item.publishedAsNews && (
                                 <button
                                   className="action-publish-btn"
                                   onClick={() => openNewsPublishModal(item)}
@@ -772,6 +838,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       ))}
                     </tbody>
                   </table>
+                  <Pagination page={currentReviewPage} total={visible.length} onChange={setReviewPage} />
                 </div>
               )}
             </div>
@@ -954,33 +1021,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
             {/* Submissions Table / Empty State */}
-            {competitionSubmissions.filter((s) => {
-              const q = compSubSearch.toLowerCase().trim()
-              const matchesSearch =
-                !q ||
-                s.title.toLowerCase().includes(q) ||
-                s.submitterName.toLowerCase().includes(q) ||
-                s.submitterEmail.toLowerCase().includes(q) ||
-                (s.institutionName &&
-                  s.institutionName.toLowerCase().includes(q))
-              if (!matchesSearch) return false
-
-              const matchesStatus =
-                compSubFilter === "Semua" ||
-                (compSubFilter === "pending" && s.status === "pending") ||
-                (compSubFilter === "approved" &&
-                  (s.status === "approved" || s.status === "published")) ||
-                (compSubFilter === "rejected" && s.status === "rejected")
-
-              const matchesCat =
-                compSubCategory === "Semua Kategori" ||
-                (s.category &&
-                  (compSubCategory === "Akademik"
-                    ? s.category.toLowerCase() === "akademik"
-                    : s.category.toLowerCase().includes("non")))
-
-              return matchesStatus && matchesCat
-            }).length === 0 ? (
+            {visibleCompetitionSubmissions.length === 0 ? (
               <div className="admin-empty-state">
                 <div className="empty-icon-circle">
                   <Icon name="search" size={32} />
@@ -1012,6 +1053,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <table className="verification-modern-table">
                   <thead>
                     <tr>
+                      <th scope="col" style={{ width: "56px" }}>No.</th>
                       <th style={{ width: "240px" }}>Pengaju</th>
                       <th>Nama Lomba & Batas</th>
                       <th style={{ width: "135px" }}>Kategori</th>
@@ -1024,36 +1066,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {competitionSubmissions
-                      .filter((s) => {
-                        const q = compSubSearch.toLowerCase().trim()
-                        const matchesSearch =
-                          !q ||
-                          s.title.toLowerCase().includes(q) ||
-                          s.submitterName.toLowerCase().includes(q) ||
-                          s.submitterEmail.toLowerCase().includes(q) ||
-                          (s.institutionName &&
-                            s.institutionName.toLowerCase().includes(q))
-                        if (!matchesSearch) return false
-
-                        const matchesStatus =
-                          compSubFilter === "Semua" ||
-                          (compSubFilter === "pending" && s.status === "pending") ||
-                          (compSubFilter === "approved" &&
-                            (s.status === "approved" || s.status === "published")) ||
-                          (compSubFilter === "rejected" && s.status === "rejected")
-
-                        const matchesCat =
-                          compSubCategory === "Semua Kategori" ||
-                          (s.category &&
-                            (compSubCategory === "Akademik"
-                              ? s.category.toLowerCase() === "akademik"
-                              : s.category.toLowerCase().includes("non")))
-
-                        return matchesStatus && matchesCat
-                      })
-                      .map((sub) => (
+                    {visibleCompetitionSubmissions
+                      .slice((currentCompetitionPage - 1) * PAGE_SIZE, currentCompetitionPage * PAGE_SIZE)
+                      .map((sub, index) => (
                         <tr key={sub.id} className="verification-item-row">
+                          <td>{(currentCompetitionPage - 1) * PAGE_SIZE + index + 1}</td>
                           <td>
                             <div className="student-profile-cell">
                               <div className="student-avatar-wrap">
@@ -1195,6 +1212,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       ))}
                   </tbody>
                 </table>
+                <Pagination page={currentCompetitionPage} total={visibleCompetitionSubmissions.length} onChange={setCompetitionPage} />
               </div>
             )}
           </section>
@@ -1399,8 +1417,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <p>
                 Kelola informasi lomba yang telah disetujui dari antrean
                 pengajuan maupun yang ditambahkan langsung oleh admin. Lomba
-                pada daftar ini berstatus aktif tayang di halaman publik
-                Informasi Lomba.
+                yang melewati batas pendaftaran otomatis masuk arsip dan tidak
+                ditampilkan di halaman publik.
               </p>
             </div>
             <button className="primary" onClick={() => setCompModalOpen(true)}>
@@ -1456,22 +1474,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 />
               </div>
             </div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>Status:</span>
+              <div style={{ minWidth: "180px" }}>
+                <CustomDropdown options={["Semua", "Aktif", "Arsip", "Tanggal perlu diperiksa"]} value={compStatusFilter} onChange={setCompStatusFilter} placeholder="Filter Status" />
+              </div>
+            </div>
           </div>
 
           <div className="table-wrap">
-            {competitions.filter((c) => {
-              const q = compSearchQuery.toLowerCase().trim()
-              const matchesQuery =
-                !q ||
-                c.title.toLowerCase().includes(q) ||
-                c.organizer.toLowerCase().includes(q) ||
-                c.category.toLowerCase().includes(q)
-              const matchesCat =
-                compCategoryFilter === "Semua" ||
-                c.category.toLowerCase() === compCategoryFilter.toLowerCase()
-              return matchesQuery && matchesCat
-            }).length === 0 ? (
-              <div className="admin-empty-state">
+            {filteredCompetitions.length === 0 ? (
+              <div className="admin-empty-state verification-empty-box">
                 <div className="empty-icon-circle">
                   <Icon name="calendar" size={32} />
                 </div>
@@ -1479,15 +1492,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <p>
                   {compSearchQuery
                     ? `Tidak ditemukan hasil dengan kata kunci "${compSearchQuery}".`
-                    : "Belum ada informasi lomba dalam kategori ini."}
+                    : "Belum ada informasi lomba yang sesuai dengan filter ini."}
                 </p>
-                {(compSearchQuery || compCategoryFilter !== "Semua") && (
+                {(compSearchQuery || compCategoryFilter !== "Semua" || compStatusFilter !== "Semua") && (
                   <button
                     type="button"
-                    className="empty-reset-btn"
+                    className="secondary"
+                    style={{ marginTop: "16px" }}
                     onClick={() => {
                       setCompSearchQuery("")
                       setCompCategoryFilter("Semua")
+                      setCompStatusFilter("Semua")
                     }}
                   >
                     Reset Filter
@@ -1508,20 +1523,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {competitions
-                    .filter((c) => {
-                      const q = compSearchQuery.toLowerCase().trim()
-                      const matchesQuery =
-                        !q ||
-                        c.title.toLowerCase().includes(q) ||
-                        c.organizer.toLowerCase().includes(q) ||
-                        c.category.toLowerCase().includes(q)
-                      const matchesCat =
-                        compCategoryFilter === "Semua" ||
-                        c.category.toLowerCase() ===
-                          compCategoryFilter.toLowerCase()
-                      return matchesQuery && matchesCat
-                    })
+                  {filteredCompetitions
                     .map((c, idx) => (
                       <tr key={c.title + idx}>
                         <td>
@@ -1542,9 +1544,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               gap: "5px",
                               fontSize: "11px",
                               fontWeight: 700,
-                              color: "#059669",
-                              backgroundColor: "#ecfdf5",
-                              border: "1px solid #a7f3d0",
+                              color: getCompetitionStatus(c, competitionNow) === "active" ? "#047857" : "#475569",
+                              backgroundColor: getCompetitionStatus(c, competitionNow) === "active" ? "#ecfdf5" : "#f1f5f9",
+                              border: "1px solid #cbd5e1",
                               padding: "3px 8px",
                               borderRadius: "6px",
                             }}
@@ -1554,10 +1556,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 width: "6px",
                                 height: "6px",
                                 borderRadius: "50%",
-                                backgroundColor: "#10b981",
+                                backgroundColor: getCompetitionStatus(c, competitionNow) === "active" ? "#10b981" : "#64748b",
                               }}
                             />
-                            Aktif Tayang
+                            {getCompetitionStatus(c, competitionNow) === "active" ? "Aktif Tayang" : getCompetitionStatus(c, competitionNow) === "archived" ? "Arsip" : "Tanggal perlu diperiksa"}
                           </span>
                         </td>
                         <td>
@@ -1596,6 +1598,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 4: STATISTIK & ANALITIK WEBSITE */}
       {tab === "analytics" && (
         <>
+          <p role="note" style={{ marginBottom: "16px", color: "#475569" }}>
+            Data kunjungan dan grafik pada bagian analitik ini merupakan data simulasi, bukan hasil pengukuran portal.
+          </p>
           {/* Public Statistics Navigation Banner */}
           <div
             style={{
@@ -1638,7 +1643,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   margin: "0 0 4px 0",
                 }}
               >
-                Halaman Statistik Terbuka Kini Tersedia untuk Publik
+                Halaman Statistik Prestasi
               </h3>
               <p
                 style={{
@@ -1649,9 +1654,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   lineHeight: 1.4,
                 }}
               >
-                Civitas akademika dan umum dapat melihat rekapitulasi prestasi
-                terverifikasi, sebaran prodi FMIPA, dan total informasi lomba
-                secara langsung tanpa login.
+                Admin dapat melihat rekapitulasi prestasi terverifikasi,
+                sebaran prodi FMIPA, dan total informasi lomba.
               </p>
             </div>
             <button
@@ -1673,7 +1677,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 transition: "all 0.2s ease",
               }}
             >
-              <span>Kunjungi Halaman Statistik Publik</span>
+              <span>Kunjungi Halaman Statistik</span>
               <Icon name="arrow" size={15} />
             </button>
           </div>
@@ -2130,6 +2134,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   gap: "16px",
                 }}
               >
+                {selected.status !== "Ditolak" && (
+                  <div className="form-card-panel">
+                    <label htmlFor="review-skpi-result" className="form-label-title">Kategori hasil untuk poin SKPI</label>
+                    <CustomDropdown id="review-skpi-result" options={[...SKPI_RESULTS]} value={reviewSkpiResult} onChange={setReviewSkpiResult} placeholder="Pilih hasil sesuai bukti" />
+                    <p style={{ marginTop: "8px", color: "#475569", fontSize: "13px" }}>
+                      {calculateSkpiPoints(selected.level, reviewSkpiResult) !== null
+                        ? `Bobot simulasi: ${calculateSkpiPoints(selected.level, reviewSkpiResult)} poin (${selected.level}).`
+                        : "Pilih hasil yang sesuai. Tingkat yang tidak dikenali memerlukan pemeriksaan lebih lanjut."}
+                    </p>
+                    {selected.status === "Disetujui" && (
+                      <button type="button" className="secondary" disabled={calculateSkpiPoints(selected.level, reviewSkpiResult) === null} onClick={() => {
+                        updateStatus(selected.id, "Disetujui", undefined, reviewSkpiResult)
+                        setSelected(null)
+                        setToastMessage("Bobot SKPI berhasil diperbarui.")
+                      }}>Simpan bobot SKPI</button>
+                    )}
+                  </div>
+                )}
                 {/* Banner Status Resmi jika Disetujui */}
                 {selected.status === "Disetujui" && (
                   <div
@@ -2272,17 +2294,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       {selected.document}
                     </strong>
                     <p className="cert-file-desc">
-                      Lampiran sertifikat resmi ajang {selected.level}. Format dokumen terverifikasi.
+                      Simulasi: hanya nama berkas yang dicatat; isi dokumen belum tersimpan.
                     </p>
                     <div className="cert-action-row">
                       <span className="cert-status-badge">
-                        <Icon name="check" size={12} /> Berkas PDF Tervalidasi
+                        <Icon name="file" size={12} /> Informasi Berkas Simulasi
                       </span>
                       <button
                         type="button"
                         onClick={() =>
                           alert(
-                            `Membuka pratinjau dokumen: ${selected.document}\n\nDokumen sertifikat mahasiswa ${selected.student} dinyatakan terlampir secara lengkap.`,
+                            `Pratinjau ${selected.document} belum tersedia. Dalam simulasi ini hanya nama berkas yang dicatat.`,
                           )
                         }
                         style={{
@@ -2661,8 +2683,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <button
                     type="button"
                     className="btn-modal-approve"
+                    disabled={calculateSkpiPoints(selected.level, reviewSkpiResult) === null}
                     onClick={() => {
-                      updateStatus(selected.id, "Disetujui", adminNote)
+                      updateStatus(selected.id, "Disetujui", adminNote, reviewSkpiResult)
                       setSelected(null)
                       setToastMessage(`Pengajuan prestasi "${selected.title}" berhasil disetujui!`)
                     }}
@@ -2673,12 +2696,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <button
                     type="button"
                     className="btn-modal-approve-publish"
+                    disabled={calculateSkpiPoints(selected.level, reviewSkpiResult) === null}
                     onClick={() => {
-                      updateStatus(selected.id, "Disetujui", adminNote)
+                      updateStatus(selected.id, "Disetujui", adminNote, reviewSkpiResult)
                       const approvedItem: ReviewItem = {
                         ...selected,
                         status: "Disetujui",
                         reviewNotes: adminNote,
+                        skpiResult: reviewSkpiResult,
                       }
                       setSelected(null)
                       openNewsPublishModal(approvedItem)
@@ -2804,6 +2829,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <label>
                   <span className="form-label-title">Mahasiswa / Tim</span>
                   <input value={newsModalItem.student} disabled />
+                </label>
+
+                <label>
+                  <span className="form-label-title">Angkatan <span className="req-star">*</span></span>
+                  <input required inputMode="numeric" pattern="[0-9]{4}" value={newsAngkatan} onChange={(e) => setNewsAngkatan(e.target.value)} placeholder="Contoh: 2023" />
                 </label>
 
                 <label className="col-span-2">
@@ -4072,8 +4102,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   style={{
                     fontSize: "11px",
                     fontWeight: 700,
-                    color: "#059669",
-                    backgroundColor: "#ecfdf5",
+                    color: getCompetitionStatus(previewCompItem, competitionNow) === "active" ? "#047857" : "#475569",
+                    backgroundColor: getCompetitionStatus(previewCompItem, competitionNow) === "active" ? "#ecfdf5" : "#f1f5f9",
                     padding: "2px 8px",
                     borderRadius: "6px",
                     marginLeft: "auto",
@@ -4215,7 +4245,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     border: "1px solid #a7f3d0",
                   }}
                 >
-                  ✓ Aktif di Portal
+                  {getCompetitionStatus(previewCompItem, competitionNow) === "active" ? "Aktif di Portal" : getCompetitionStatus(previewCompItem, competitionNow) === "archived" ? "Arsip" : "Tanggal perlu diperiksa"}
                 </span>
               </div>
 

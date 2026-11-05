@@ -4,10 +4,13 @@ import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { useApp } from "../../context/AppContext"
 import { ROUTES } from "../../routes/paths"
+import { getCompetitionStatus } from "../../services/competitionDates"
+import { useCompetitionClock } from "../../hooks/useCompetitionClock"
 
 export const StatistikPage: React.FC = () => {
   const navigate = useNavigate()
   const { reviews, competitionsList, articlesList } = useApp()
+  const competitionNow = useCompetitionClock(competitionsList)
 
   // Prestasi yang telah terverifikasi dan disetujui validator
   const verifiedAchievements = useMemo(() => {
@@ -160,7 +163,7 @@ export const StatistikPage: React.FC = () => {
               Informasi Lomba Terbit
             </span>
             <strong className="text-2xl font-extrabold text-slate-900 leading-tight block">
-              {competitionsList.length}
+              {competitionsList.filter((item) => getCompetitionStatus(item, competitionNow) === "active").length}
             </strong>
             <span className="text-[11px] text-blue-600 font-semibold block mt-0.5">
               Peluang kompetisi terbuka

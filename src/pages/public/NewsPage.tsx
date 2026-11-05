@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from "react"
 import { useSearchParams } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
 import { ArticleItem } from "../../types"
-import { initialArticles } from "../../services/mockData"
 import NewsCard from "../../components/common/NewsCard"
 import NewsDetailModal from "../../components/common/NewsDetailModal"
 
@@ -20,15 +19,22 @@ const CATEGORIES = [
   "Pengabdian dan Sosial",
 ]
 
+const NEWS_PAGE_SIZE = 9
+
 export const NewsPage: React.FC<NewsPageProps> = ({
-  items = initialArticles,
+  items = [],
 }) => {
   const [searchParams] = useSearchParams()
   const [search, setSearch] = useState("")
   const [selectedCategory, setSelectedCategory] = useState("Semua")
   const [isCategoryOpen, setIsCategoryOpen] = useState(false)
   const [selected, setSelected] = useState<ArticleItem | null>(null)
+  const [visibleCount, setVisibleCount] = useState(NEWS_PAGE_SIZE)
   const dropdownRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setVisibleCount(NEWS_PAGE_SIZE)
+  }, [search, selectedCategory])
 
   // Sync category from URL search params (e.g. from footer links)
   useEffect(() => {
@@ -101,7 +107,7 @@ export const NewsPage: React.FC<NewsPageProps> = ({
       </div>
 
       {/* Main News Wrapper Container */}
-      <div className="bg-white rounded-3xl p-5 sm:p-7 border border-slate-100 shadow-[0_4px_25px_rgba(37,99,235,0.04)] mb-12">
+      <div className="news-list-page bg-white rounded-3xl p-5 sm:p-7 border border-slate-100 shadow-[0_4px_25px_rgba(37,99,235,0.04)] mb-12">
         {/* Top Search & Filter Bar */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 mb-7">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto flex-1">
@@ -206,8 +212,8 @@ export const NewsPage: React.FC<NewsPageProps> = ({
           {/* Results Count & Reset */}
           <div className="flex items-center gap-3 text-xs text-slate-500 self-end sm:self-auto">
             <span>
-              Menampilkan <b className="text-slate-800">{filtered.length}</b>{" "}
-              berita
+              Menampilkan <b className="text-slate-800">{Math.min(visibleCount, filtered.length)}</b>{" "}
+              dari {filtered.length} berita
             </span>
             {(search || selectedCategory !== "Semua") && (
               <button
@@ -226,26 +232,39 @@ export const NewsPage: React.FC<NewsPageProps> = ({
 
         {/* 3-Column News Card Grid */}
         {filtered.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((item, idx) => (
-              <NewsCard
-                key={item.title + idx}
-                item={item}
-                onSelect={(selectedItem) => setSelected(selectedItem)}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filtered.slice(0, visibleCount).map((item, idx) => (
+                <NewsCard
+                  key={item.title + idx}
+                  item={item}
+                  separateStudentDetails
+                  onSelect={(selectedItem) => setSelected(selectedItem)}
+                />
+              ))}
+            </div>
+            {visibleCount < filtered.length && (
+              <div className="flex justify-center mt-8">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setVisibleCount((count) => count + NEWS_PAGE_SIZE)}
+                >
+                  Muat lebih banyak
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="text-center py-16 px-4">
             <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
               <Icon name="search" size={28} />
             </div>
             <h3 className="text-base font-bold text-slate-800 mb-1">
-              Tidak ada berita yang sesuai
+              {items.length === 0 ? "Belum ada berita prestasi" : "Tidak ada berita yang sesuai"}
             </h3>
             <p className="text-sm text-slate-500 max-w-sm mx-auto mb-5">
-              Coba gunakan kata kunci pencarian yang lain atau pilih kategori
-              Semua.
+              {items.length === 0 ? "Berita prestasi yang diterbitkan akan tampil di sini." : "Coba gunakan kata kunci pencarian yang lain atau pilih kategori Semua."}
             </p>
             <button
               type="button"

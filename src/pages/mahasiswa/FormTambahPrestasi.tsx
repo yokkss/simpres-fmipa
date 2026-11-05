@@ -2,6 +2,8 @@ import React, { FormEvent, useState } from "react"
 import Icon from "../../components/ui/Icon"
 import { CustomDropdown } from "../../components/ui/CustomDropdown"
 import { PageHeader } from "../../components/common/PageHeader"
+import { SKPI_RESULTS } from "../../services/skpiPoints"
+import { useApp } from "../../context/AppContext"
 
 export const PRESTASI_CATEGORIES = [
   "Akademik dan Ilmiah",
@@ -28,6 +30,7 @@ export interface FormTambahPrestasiProps {
     organizer?: string
     date?: string
     rank?: string
+    skpiResult?: string
     location?: string
     description?: string
     quote?: string
@@ -65,6 +68,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
   onSuccess,
   onCancel,
 }) => {
+  const { currentUser } = useApp()
   const [message, setMessage] = useState("")
   const [kategori, setKategori] = useState("")
   const [tingkat, setTingkat] = useState("")
@@ -76,6 +80,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
   const [penyelenggara, setPenyelenggara] = useState("")
   const [tanggal, setTanggal] = useState("")
   const [capaian, setCapaian] = useState("")
+  const [skpiResult, setSkpiResult] = useState("")
   const [lokasi, setLokasi] = useState("")
   const [deskripsi, setDeskripsi] = useState("")
   const [kesanPesan, setKesanPesan] = useState("")
@@ -110,12 +115,12 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!kategori || !tingkat) {
-      setMessage("Mohon pilih kategori dan tingkat prestasi terlebih dahulu.")
+    if (!kategori || !tingkat || !skpiResult) {
+      setMessage("Mohon pilih kategori, tingkat prestasi, dan kategori hasil SKPI terlebih dahulu.")
       return
     }
 
-    const docName = files.length > 0 ? files[0].name : "sertifikat-prestasi.pdf"
+    const docName = files.length > 0 ? files[0].name : "Tidak ada berkas dipilih"
     const formattedDate = tanggal ? formatSubmissionDate(tanggal) : "Hari ini"
 
     setMessage(
@@ -130,6 +135,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
         organizer: penyelenggara || "Universitas Udayana",
         date: formattedDate,
         rank: capaian || "Penerima Penghargaan",
+        skpiResult,
         location: lokasi || "Kampus Sudirman / Online",
         description:
           deskripsi ||
@@ -139,10 +145,10 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           photoPreview ||
           "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
         document: docName,
-        filesCount: files.length || 1,
-        studentName: "Salomon",
-        nim: "2308561001",
-        prodi: "Informatika",
+        filesCount: files.length,
+        studentName: currentUser?.name || "Mahasiswa FMIPA",
+        nim: currentUser?.nim || "—",
+        prodi: currentUser?.prodi || "—",
       })
     }, 1200)
   }
@@ -270,6 +276,11 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 />
               </label>
 
+              <div className="form-field-group">
+                <span className="form-label-title">Kategori hasil untuk poin SKPI <span className="req-star">*</span></span>
+                <CustomDropdown options={[...SKPI_RESULTS]} value={skpiResult} onChange={setSkpiResult} placeholder="Pilih hasil kompetisi" />
+              </div>
+
               <label>
                 <span className="form-label-title">
                   Deskripsi Prestasi & Peran{" "}
@@ -309,7 +320,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               <div>
                 <h2>Dokumen Sertifikat Pendukung</h2>
                 <p>
-                  Unggah sertifikat, piagam penghargaan, atau surat tugas resmi.
+                  Simulasi: hanya nama dan jumlah berkas yang dicatat. Isi sertifikat belum disimpan atau dapat diperiksa admin.
                 </p>
               </div>
             </div>
@@ -469,9 +480,8 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           <div className="form-card-panel action-panel">
             {message && (
               <div
-                className={`form-message ${
-                  message.includes("berhasil") ? "ok" : ""
-                }`}
+                className={`form-message ${message.includes("berhasil") ? "ok" : ""
+                  }`}
               >
                 <Icon
                   name={message.includes("berhasil") ? "check" : "alert"}

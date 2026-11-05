@@ -3,6 +3,7 @@ import Icon from "../ui/Icon"
 import { CustomDropdown } from "../ui/CustomDropdown"
 import { Role } from "../../types"
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock"
+import { supabase } from "../../services/supabase"
 
 const PRODI_OPTIONS = [
   "Informatika",
@@ -40,6 +41,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loginNim, setLoginNim] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
+  const [authNotice, setAuthNotice] = useState("")
+  const [loading, setLoading] = useState(false)
 
   // Prevent background page scrolling when modal is open
   useBodyScrollLock(isOpen)
@@ -54,19 +57,107 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLoginNim("")
       setLoginPassword("")
       setShowPassword(false)
+      setAuthNotice("")
+      setLoading(false)
     }
   }, [isOpen, authMode, loginRole])
 
   if (!isOpen) return null
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (authMode === "register") {
-      onSuccess("student")
-    } else {
-      onSuccess(loginRole)
+    setAuthNotice("")
+    setLoading(true)
+
+    try {
+      if (authMode === "register") {
+        if (!supabase) {
+          setAuthNotice("Backend Supabase belum aktif atau URL konfigurasi belum tersedia.")
+          setLoading(false)
+          return
+        }
+
+        const email = regNim.includes("@")
+          ? regNim.trim()
+          : `${regNim.trim()}@student.unud.ac.id`
+
+        // Logout dari sesi lama terlebih dahulu jika ada
+        await supabase.auth.signOut().catch(() => {})
+
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password: regPassword,
+          options: {
+            data: {
+              full_name: regNama.trim(),
+              nim: regNim.trim(),
+              prodi: regProdi,
+              role: "student",
+            },
+          },
+        })
+
+        if (error) {
+          setAuthNotice(`Pendaftaran gagal: ${error.message}`)
+          setLoading(false)
+          return
+        }
+
+        // Langsung lakukan login otomatis dengan akun baru yang baru didaftarkan
+        const { data: loginData, error: loginErr } = await supabase.auth.signInWithPassword({
+          email,
+          password: regPassword,
+        })
+
+        if (!loginErr && loginData.session) {
+          setAuthNotice("Pendaftaran berhasil! Mengalihkan ke akun barumu...")
+          setTimeout(() => {
+            onSuccess("student")
+            onClose()
+          }, 350)
+          return
+        } else {
+          setAuthNotice("Pendaftaran berhasil! Silakan masuk dengan akun barumu.")
+          setAuthMode("login")
+          setLoginNim(regNim.trim())
+          setLoginPassword(regPassword)
+          setLoading(false)
+          return
+        }
+      } else {
+        // Mode Login
+        const identifier = loginNim.trim()
+        const email = identifier.includes("@")
+          ? identifier
+          : loginRole === "student"
+            ? `${identifier}@student.unud.ac.id`
+            : `${identifier}@unud.ac.id`
+
+        if (supabase) {
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email,
+            password: loginPassword,
+          })
+
+          if (!error && data.session) {
+            onSuccess(loginRole)
+            onClose()
+            return
+          } else if (error) {
+            setAuthNotice(`Autentikasi gagal: ${error.message}`)
+            setLoading(false)
+            return
+          }
+        }
+
+        setAuthNotice("Kredensial tidak valid di database Supabase.")
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan koneksi autentikasi."
+      setAuthNotice(msg)
+    } finally {
+      setLoading(false)
     }
-    onClose()
   }
 
   return (
@@ -265,22 +356,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </button>
           </div>
         </label>
+        {authNotice && <p role="status">{authNotice}</p>}
         <button
           className="primary wide"
           type="submit"
           style={{ width: "100%", marginTop: "12px" }}
+          disabled={loading}
         >
-          {authMode === "register"
-            ? "Buat Akun Mahasiswa"
-            : `Masuk sebagai ${
-                loginRole === "admin" ? "Administrator" : "Mahasiswa"
-              }`}{" "}
+          {loading
+            ? "Memproses Autentikasi..."
+            : authMode === "register"
+              ? "Buat Akun Mahasiswa"
+              : `Masuk sebagai ${
+                  loginRole === "admin" ? "Administrator" : "Mahasiswa"
+                }`}{" "}
           <Icon name="arrow" size={17} />
         </button>
-        <small>
+        <small style={{ display: "block", marginTop: "10px", textAlign: "center" }}>
           {authMode === "register"
-            ? "Dengan mendaftar, kamu menyetujui ketentuan dan kebijakan SIMPRES FMIPA."
-            : "Demo simulasi prototipe SIMPRES FMIPA."}
+            ? "Dengan mendaftar, akun akan dibuat di Supabase Auth Universitas Udayana."
+            : "Menggunakan autentikasi resmi SIMPRES FMIPA."}
         </small>
       </form>
     </div>

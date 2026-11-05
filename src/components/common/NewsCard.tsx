@@ -4,6 +4,7 @@ import { ArticleItem } from "../../types"
 export interface NewsCardProps {
   item: ArticleItem
   onSelect?: (item: ArticleItem) => void
+  separateStudentDetails?: boolean
 }
 
 export const getStudentInitials = (name: string): string => {
@@ -27,7 +28,7 @@ export const formatPhotoCredit = (credit?: string): string => {
   return `Foto: ${credit} / Unsplash`
 }
 
-export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect }) => {
+export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect, separateStudentDetails = false }) => {
   const initials = getStudentInitials(item.student)
   const photoCredit = formatPhotoCredit(item.credit)
 
@@ -72,12 +73,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect }) => {
             {initials}
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-sm font-bold text-slate-800 leading-tight truncate">
+            <span className="news-student-name text-sm font-bold text-slate-800 leading-tight truncate">
               {item.student}
             </span>
-            <span className="text-xs text-slate-500 leading-tight mt-0.5 truncate">
-              {item.program}
-            </span>
+            {(separateStudentDetails ? item.program.split(" • ") : [item.program]).map((detail, index) => (
+              <span key={index} className="news-student-detail text-xs text-slate-500 leading-tight mt-0.5 truncate">
+                {detail}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -88,7 +91,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect }) => {
 
         {/* Footer */}
         <div className="flex items-center justify-between text-xs pt-1 mt-auto">
-          <span className="text-slate-400 font-normal">{item.date}</span>
+          <span className="news-card-date text-slate-400 font-normal">{item.date}</span>
           <button
             type="button"
             onClick={() => onSelect?.(item)}
