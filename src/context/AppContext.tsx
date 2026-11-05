@@ -83,13 +83,13 @@ export interface AppContextType {
     prodi?: string
   }) => ReviewItem
   updateReviewStatus: (
-    id: number,
+    id: number | string,
     status: ReviewItem["status"],
     notes?: string,
     skpiResult?: string,
   ) => void
   onAddCompetition: (item: CompetitionItem) => void
-  onPublishNews: (item: ArticleItem, reviewId: number) => boolean
+  onPublishNews: (item: ArticleItem, reviewId: number | string) => boolean
   addCompetitionSubmission: (
     data: Omit<CompetitionSubmissionItem, "id" | "createdAt" | "status">,
   ) => CompetitionSubmissionItem
@@ -138,7 +138,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       return { ...normalized, skpiResult: result || undefined, skpiPoints: calculateSkpiPoints(normalized.level, result) ?? undefined }
     })
   })
-  const publishedReviewIds = useRef(new Set<number>())
+  const publishedReviewIds = useRef(new Set<number | string>())
   const [competitionSubmissions, setCompetitionSubmissions] = useState<
     CompetitionSubmissionItem[]
   >(() =>
@@ -147,9 +147,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(reviews))
+      // Hilangkan payload base64 raksasa agar tidak menabrak batas kuota 5MB browser localStorage
+      const safeReviews = reviews.map((r) => ({
+        ...r,
+        documentUrl: r.documentUrl?.startsWith("data:") && r.documentUrl.length > 50000 ? undefined : r.documentUrl,
+        photo: r.photo?.startsWith("data:") && r.photo.length > 50000 ? undefined : r.photo,
+      }))
+      localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(safeReviews))
     } catch (e) {
-      console.error(e)
+      console.error("Gagal menyimpan reviews ke storage:", e)
     }
   }, [reviews])
 
@@ -255,6 +261,96 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
       setCurrentUser(resolvedUser)
       setRole(detectedRole)
+
+      if (detectedRole === "admin" && supabase) {
+        try {
+          const db = supabase as any
+          const { data: verifs } = await db
+            .from("admin_achievement_verifications")
+            .select("*")
+            .order("created_at", { ascending: false })
+
+          if (verifs && verifs.length > 0) {
+            const mapped: ReviewItem[] = verifs.map((v: any) => ({
+              id: v.id,
+              dbId: v.id,
+              student: v.student_name || "Mahasiswa FMIPA",
+              nim: v.student_nim || "—",
+              prodi: v.student_prodi || "—",
+              title: v.title,
+              event: v.event_name || v.title,
+              category: v.category,
+              level: v.level,
+              date: v.achievement_date || "Hari ini",
+              document: v.document_name || "sertifikat.pdf",
+              documentUrl: v.document_url || undefined,
+              photo: v.photo_url || undefined,
+              description: v.description || "",
+              quote: v.quote || "",
+              organizer: v.organizer || "Universitas Udayana",
+              rank: v.rank_description || "Penerima Penghargaan",
+              skpiResult: v.result_category || undefined,
+              skpiPoints: v.skpi_points || undefined,
+              location: v.location || "Kampus Sudirman",
+              status: v.status === "approved"
+                ? "Disetujui"
+                : v.status === "rejected" || v.status === "revision_requested"
+                  ? "Ditolak"
+                  : "Menunggu",
+              createdAt: v.created_at,
+            }))
+            setReviews(mapped)
+          }
+        } catch (err) {
+          console.error("Gagal mengambil antrean verifikasi prestasi:", err)
+        }
+      } else if (detectedRole === "student" && supabase) {
+        try {
+          const db = supabase as any
+          const { data: myAch } = await db
+            .from("achievements")
+            .select("*")
+            .eq("student_id", user.id)
+            .order("created_at", { ascending: false })
+
+          if (myAch && myAch.length > 0) {
+            const mapped: ReviewItem[] = myAch.map((v: any) => ({
+              id: v.id,
+              dbId: v.id,
+              student: name || "Mahasiswa FMIPA",
+              nim: nim || "—",
+              prodi: prodi || "—",
+              title: v.title,
+              event: v.event_name || v.title,
+              category: v.category,
+              level: v.level,
+              date: v.achievement_date || "Hari ini",
+              document: v.document_name || "sertifikat.pdf",
+              documentUrl: v.document_url || undefined,
+              photo: v.photo_url || undefined,
+              description: v.description || "",
+              quote: v.quote || "",
+              organizer: v.organizer || "Universitas Udayana",
+              rank: v.rank_description || "Penerima Penghargaan",
+              skpiResult: v.result_category || undefined,
+              skpiPoints: v.skpi_points || undefined,
+              location: v.location || "Kampus Sudirman",
+              status: v.status === "approved"
+                ? "Disetujui"
+                : v.status === "rejected" || v.status === "revision_requested"
+                  ? "Ditolak"
+                  : "Menunggu",
+              createdAt: v.created_at,
+            }))
+            setReviews((prev) => {
+              const ids = new Set(mapped.map((m) => m.id))
+              return [...mapped, ...prev.filter((p) => !ids.has(p.id))]
+            })
+          }
+        } catch (err) {
+          console.error("Gagal mengambil data prestasi mahasiswa:", err)
+        }
+      }
     }
 
     // Sinkronkan status Auth Supabase saat inisialisasi
@@ -402,11 +498,93 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       createdAt: new Date().toISOString(),
     }
     setReviews((prev) => [newItem, ...prev])
+
+    // Sinkronkan ke database Supabase secara real-time
+    if (supabase && currentUser?.id) {
+      const validCategories = [
+        "Akademik dan Ilmiah",
+        "Olahraga",
+        "Seni dan Budaya",
+        "Teknologi dan Inovasi",
+        "Kewirausahaan",
+        "Pengabdian dan Sosial",
+      ]
+      const validLevels = [
+        "Universitas",
+        "Regional",
+        "Nasional",
+        "Internasional",
+      ]
+      const validResults = [
+        "Juara 1",
+        "Juara 2",
+        "Juara 3",
+        "Finalis/Harapan",
+        "Peserta",
+      ]
+
+      const safeCategory = validCategories.includes(data.category)
+        ? data.category
+        : "Akademik dan Ilmiah"
+      const safeLevel = validLevels.includes(data.level)
+        ? data.level
+        : "Universitas"
+      const safeResult = validResults.includes(data.skpiResult || "")
+        ? data.skpiResult!
+        : "Peserta"
+
+      let safeDate = new Date().toISOString().split("T")[0]
+      if (data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+        safeDate = data.date
+      }
+
+      const db = supabase as any
+      db
+        .from("achievements")
+        .insert({
+          student_id: currentUser.id,
+          title: data.title,
+          event_name: data.event || data.title,
+          category: safeCategory,
+          level: safeLevel,
+          organizer: data.organizer || "Universitas Udayana",
+          achievement_date: safeDate,
+          location: data.location || "Kampus Sudirman / Online",
+          rank_description: data.rank || "Penerima Penghargaan",
+          result_category: safeResult,
+          description:
+            data.description ||
+            "Pencapaian membanggakan mahasiswa Fakultas MIPA Universitas Udayana.",
+          quote: data.quote || null,
+          status: "submitted",
+          submitted_at: new Date().toISOString(),
+          document_name: data.document || "sertifikat.pdf",
+          document_url: data.documentUrl || null,
+          photo_url: data.photo || null,
+        })
+        .select()
+        .single()
+        .then(({ data: inserted, error }: any) => {
+          if (error) {
+            console.error("Gagal menyimpan prestasi ke Supabase:", error.message)
+          } else if (inserted) {
+            console.log("Prestasi berhasil dikirim ke Supabase:", inserted.id)
+            setReviews((prev) =>
+              prev.map((r) =>
+                r.id === newItem.id
+                  ? { ...r, id: inserted.id, dbId: inserted.id }
+                  : r,
+              ),
+            )
+          }
+        })
+    }
+
     return newItem
   }
 
   const updateReviewStatus = (
-    id: number,
+    id: number | string,
     status: ReviewItem["status"],
     notes?: string,
     skpiResult?: string,
@@ -426,13 +604,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         return updated
       }),
     )
+
+    if (supabase) {
+      const db = supabase as any
+      const item = reviews.find((r) => r.id === id)
+      const targetId = item?.dbId || id
+
+      if (typeof targetId === "string" && targetId.includes("-")) {
+        const dbStatus =
+          status === "Disetujui"
+            ? "approved"
+            : status === "Ditolak"
+              ? "rejected"
+              : "submitted"
+
+        const updatePayload: Record<string, unknown> = {
+          status: dbStatus,
+          updated_at: new Date().toISOString(),
+        }
+
+        if (status === "Disetujui") {
+          const res = skpiResult || item?.skpiResult || inferSkpiResult(item?.rank)
+          const pts = calculateSkpiPoints(item?.level || "Universitas", res)
+          if (pts !== null) {
+            updatePayload.skpi_points = pts
+            updatePayload.skpi_rule_version = "v1"
+          }
+        }
+
+        db
+          .from("achievements")
+          .update(updatePayload)
+          .eq("id", targetId)
+          .then(({ error }: any) => {
+            if (error) {
+              console.error("Gagal sinkronisasi update prestasi ke Supabase:", error.message)
+            }
+          })
+      }
+    }
   }
 
   const onAddCompetition = (item: CompetitionItem) => {
     setCompetitionsList((prev) => [item, ...prev])
   }
 
-  const onPublishNews = (newArticle: ArticleItem, reviewId: number): boolean => {
+  const onPublishNews = (newArticle: ArticleItem, reviewId: number | string): boolean => {
     const review = reviews.find((item) => item.id === reviewId)
     if (!review || review.status !== "Disetujui" || review.publishedAsNews ||
         articlesList.some((article) => article.reviewId === reviewId) ||

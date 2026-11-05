@@ -35,7 +35,7 @@ const Pagination: React.FC<{ page: number; total: number; onChange: (page: numbe
 export interface AdminPanelProps {
   items: ReviewItem[]
   updateStatus: (
-    id: number,
+    id: number | string,
     status: ReviewItem["status"],
     notes?: string,
     skpiResult?: string,
@@ -43,7 +43,7 @@ export interface AdminPanelProps {
   competitions: CompetitionItem[]
   onAddCompetition: (item: CompetitionItem) => void
   articles: ArticleItem[]
-  onPublishNews: (item: ArticleItem, reviewId: number) => boolean
+  onPublishNews: (item: ArticleItem, reviewId: number | string) => boolean
   initialTab?: "verification" | "competitionSubmissions" | "publishNews" | "publishCompetition" | "analytics"
 }
 

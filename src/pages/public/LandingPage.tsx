@@ -21,7 +21,7 @@ export interface LandingPageProps {
   loggedIn?: boolean
   role?: Role
   onLogin?: () => void
-  onSelectSubmission?: (id: number) => void
+  onSelectSubmission?: (id: number | string) => void
   onLogout?: () => void
   competitions?: CompetitionItem[]
   articles?: ArticleItem[]

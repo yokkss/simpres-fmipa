@@ -44,7 +44,7 @@ export interface CompetitionItem {
 
 export interface ArticleItem {
   id?: number | string
-  reviewId?: number
+  reviewId?: number | string
   publishedAt?: string
   title: string
   date: string
@@ -63,7 +63,8 @@ export interface ArticleItem {
 export type AchievementCategory = "Akademik dan Ilmiah" | "Olahraga" | "Seni dan Budaya" | "Teknologi dan Inovasi" | "Kewirausahaan" | "Pengabdian dan Sosial"
 
 export interface ReviewItem {
-  id: number
+  id: number | string
+  dbId?: string
   student: string
   nim: string
   prodi: string

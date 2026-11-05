@@ -6,8 +6,8 @@ import { initialReviews } from "../../services/mockData"
 
 export interface VerifikasiPrestasiProps {
   items?: ReviewItem[]
-  updateStatus?: (id: number, status: AchievementStatus, notes?: string) => void
-  onPublishNews?: (item: ArticleItem, reviewId?: number) => void
+  updateStatus?: (id: number | string, status: AchievementStatus, notes?: string) => void
+  onPublishNews?: (item: ArticleItem, reviewId?: number | string) => void
 }
 
 export const VerifikasiPrestasi: React.FC<VerifikasiPrestasiProps> = ({
@@ -89,7 +89,7 @@ export const VerifikasiPrestasi: React.FC<VerifikasiPrestasiProps> = ({
     setTimeout(() => setToastMessage(null), 4000)
   }
 
-  const handleUpdateStatus = (id: number, status: AchievementStatus, notes?: string) => {
+  const handleUpdateStatus = (id: number | string, status: AchievementStatus, notes?: string) => {
     if (updateStatus) {
       updateStatus(id, status, notes)
     }
