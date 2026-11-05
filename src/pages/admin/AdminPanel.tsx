@@ -44,7 +44,7 @@ export interface AdminPanelProps {
   onAddCompetition: (item: CompetitionItem) => void
   articles: ArticleItem[]
   onPublishNews: (item: ArticleItem, reviewId: number | string) => boolean
-  initialTab?: "verification" | "competitionSubmissions" | "publishCompetition" | "analytics"
+  initialTab?: "verification" | "competitionSubmissions" | "publishNews" | "publishCompetition" | "analytics"
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
@@ -64,7 +64,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   } = useApp()
 
   const [tab, setTab] =
-    useState<"verification" | "competitionSubmissions" | "publishCompetition" | "analytics">(
+    useState<"verification" | "competitionSubmissions" | "publishNews" | "publishCompetition" | "analytics">(
       initialTab,
     )
 
@@ -215,6 +215,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       `Berita prestasi "${newsTitle}" berhasil diterbitkan ke portal!`,
     )
     setNewsModalItem(null)
+    setTab("publishNews")
     setTimeout(() => setToastMessage(null), 4000)
   }
 
@@ -274,6 +275,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const currentReviewPage = Math.min(reviewPage, Math.max(1, Math.ceil(visible.length / PAGE_SIZE)))
   const currentCompetitionPage = Math.min(competitionPage, Math.max(1, Math.ceil(visibleCompetitionSubmissions.length / PAGE_SIZE)))
 
+  const approvedItems = items.filter((item) => item.status === "Disetujui")
   const filteredCompetitions = competitions.filter((c) => {
     const q = compSearchQuery.toLowerCase().trim()
     const matchesQuery = !q || c.title.toLowerCase().includes(q) || c.organizer.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
@@ -299,7 +301,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     "2.730",
   ]
 
-  const isAchievementDomain = tab === "verification"
+  const isAchievementDomain = tab === "verification" || tab === "publishNews"
   const isCompetitionDomain =
     tab === "competitionSubmissions" || tab === "publishCompetition"
   const isAnalyticsDomain = tab === "analytics"
@@ -353,7 +355,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* Subnav Tabs: Verifikasi Prestasi */}
+      {/* Subnav Tabs: Verifikasi Prestasi & Publikasi Berita */}
       {isAchievementDomain && (
         <div className="admin-subnav-tabs">
           <button
@@ -367,6 +369,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <span className="admin-subnav-badge">
               {items.filter((i) => i.status === "Menunggu").length}
             </span>
+          </button>
+          <button
+            className={`admin-subnav-btn ${
+              tab === "publishNews" ? "active" : ""
+            }`}
+            onClick={() => setTab("publishNews")}
+          >
+            <Icon name="news" size={17} />
+            <span>Publikasi Berita Prestasi</span>
+            <span className="admin-subnav-badge">{approvedItems.length}</span>
           </button>
           <div style={{ marginLeft: "auto", display: "flex", gap: "8px" }}>
             <button
@@ -1209,6 +1221,193 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
           </section>
         </>
+      )}
+
+      {/* TAB 2: PUBLIKASI BERITA PRESTASI (DARI HASIL VERIFIKASI) */}
+      {tab === "publishNews" && (
+        <section className="card admin-publish-news-section">
+          <div className="section-head">
+            <div>
+              <h2>Publikasi Berita Prestasi & Apresiasi Juara</h2>
+              <p>
+                Kelola artikel apresiasi prestasi mahasiswa. Terbitkan berita
+                dari capaian terverifikasi atau kelola berita yang telah aktif
+                tayang di portal publik.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <span
+                style={{
+                  fontSize: "12px",
+                  color: "#2B5C92",
+                  fontWeight: 700,
+                  background: "#f0f5f9",
+                  padding: "6px 14px",
+                  borderRadius: "9999px",
+                  border: "1px solid #B3CDE0",
+                }}
+              >
+                {approvedItems.length} Prestasi Terverifikasi
+              </span>
+              <span
+                style={{
+                  fontSize: "12px",
+                  color: "#059669",
+                  fontWeight: 700,
+                  background: "#ecfdf5",
+                  padding: "6px 14px",
+                  borderRadius: "9999px",
+                  border: "1px solid #a7f3d0",
+                }}
+              >
+                {articles.length} Berita Aktif Tayang
+              </span>
+            </div>
+          </div>
+
+          {approvedItems.length === 0 ? (
+            <div className="admin-empty-state">
+              <div className="empty-icon-circle">
+                <Icon name="award" size={32} />
+              </div>
+              <h3>Belum Ada Prestasi yang Disetujui</h3>
+              <p>
+                Lakukan verifikasi berkas pengajuan mahasiswa pada tab{" "}
+                <b>Verifikasi Prestasi</b> terlebih dahulu agar dapat
+                diterbitkan menjadi berita.
+              </p>
+            </div>
+          ) : (
+            <div className="approved-news-grid">
+              {approvedItems.map((item) => (
+                <div className="approved-news-card" key={item.id}>
+                  <div className="approved-news-photo-box">
+                    <img
+                      src={
+                        item.photo ||
+                        "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85"
+                      }
+                      alt={item.title}
+                      className="approved-news-img"
+                    />
+                    <span className="approved-news-badge">
+                      ✓ Terverifikasi
+                    </span>
+                  </div>
+                  <div className="approved-news-content">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "10px",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-start",
+                          gap: "3px",
+                          minWidth: 0,
+                        }}
+                      >
+                        <span
+                          className="category"
+                          style={{
+                            width: "fit-content",
+                            fontSize: "10.5px",
+                            padding: "2px 8px",
+                            lineHeight: 1.25,
+                          }}
+                        >
+                          {item.category}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: "11.5px",
+                            fontWeight: 600,
+                            color: "#64748b",
+                            lineHeight: 1.3,
+                            paddingLeft: "1px",
+                          }}
+                        >
+                          {item.level?.toLowerCase().startsWith("tingkat")
+                            ? item.level
+                            : `Tingkat ${item.level}`}
+                        </span>
+                      </div>
+                      <small
+                        style={{
+                          fontSize: "11px",
+                          color: "#64748b",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          fontWeight: 500,
+                          paddingTop: "2px",
+                        }}
+                      >
+                        {item.date}
+                      </small>
+                    </div>
+                    <h3>{item.title}</h3>
+                    <div
+                      className="approved-news-student"
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "2px",
+                        margin: "4px 0 10px",
+                      }}
+                    >
+                      <b
+                        style={{
+                          fontSize: "13.5px",
+                          color: "#0C1446",
+                          fontWeight: 700,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {item.student}
+                      </b>
+                      <span
+                        style={{
+                          fontSize: "12px",
+                          color: "#2B5C92",
+                          fontWeight: 600,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {item.prodi || "FMIPA"} (NIM {item.nim})
+                      </span>
+                    </div>
+                    <p className="approved-news-desc">
+                      {item.description ||
+                        "Telah memenuhi seluruh syarat autentisitas sertifikat dan verifikasi data."}
+                    </p>
+
+                    <div className="approved-news-footer">
+                      {item.publishedAsNews ? (
+                        <span className="badge-published-status">
+                          <Icon name="check" size={15} /> Sudah Terbit di Berita
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary-publish-btn"
+                          onClick={() => openNewsPublishModal(item)}
+                        >
+                          <Icon name="news" size={16} /> Publikasikan ke Berita
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* TAB 3: PUBLIKASI INFORMASI LOMBA */}
