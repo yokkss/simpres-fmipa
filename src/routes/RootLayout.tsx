@@ -1,10 +1,12 @@
-import React from "react"
+import React, { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { useApp } from "../context/AppContext"
 import { GlassHeader } from "../components/common/GlassHeader"
 import { AksiFooter } from "../components/common/AksiFooter"
 import { Sidebar } from "../components/common/Sidebar"
 import { AuthModal } from "../components/common/AuthModal"
+import { LogoutConfirmModal } from "../components/common/LogoutConfirmModal"
+import { ResetPasswordModal } from "../components/common/ResetPasswordModal"
 import { Page } from "../types"
 import { PAGE_TO_ROUTE, ROUTE_TO_PAGE, ROUTES } from "./paths"
 
@@ -13,7 +15,7 @@ export const RootLayout: React.FC = () => {
   const navigate = useNavigate()
   const {
     role,
-    setRole,
+    isSuperAdmin,
     loggedIn,
     mobileNav,
     setMobileNav,
@@ -29,9 +31,11 @@ export const RootLayout: React.FC = () => {
   const currentPage = ROUTE_TO_PAGE[location.pathname] || "notFound"
   const isHome = location.pathname === ROUTES.HOME
   const normalizedPath = location.pathname.toLowerCase().replace(/\/+$/, "") || "/"
-  const isForbidden = role !== "admin" && (
-    normalizedPath === ROUTES.ADMIN || normalizedPath.startsWith(`${ROUTES.ADMIN}/`) || normalizedPath === ROUTES.STATISTICS
-  )
+  const isForbidden = (role !== "admin" && (
+    normalizedPath === ROUTES.ADMIN || normalizedPath.startsWith(`${ROUTES.ADMIN}/`)
+  )) || (!isSuperAdmin && (
+    normalizedPath === ROUTES.STATISTICS || normalizedPath === ROUTES.ADMIN_ANALYTICS || normalizedPath === ROUTES.ADMIN_USERS
+  ))
 
   const handleNavigate = (p: Page) => {
     const target = PAGE_TO_ROUTE[p] || ROUTES.HOME
@@ -39,9 +43,22 @@ export const RootLayout: React.FC = () => {
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
-  const handleLogout = () => {
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
+
+  // After sign-in, wait for the role read from the database instead of
+  // trusting the tab the user picked in the login form.
+  const [redirectAfterLogin, setRedirectAfterLogin] = useState(false)
+  useEffect(() => {
+    if (!redirectAfterLogin || !role) return
+    setRedirectAfterLogin(false)
+    navigate(role === "admin" ? ROUTES.ADMIN : ROUTES.HOME)
+  }, [redirectAfterLogin, role, navigate])
+
+  const confirmLogout = () => {
+    setLogoutConfirmOpen(false)
     logout()
-    navigate(ROUTES.HOME)
+    navigate(ROUTES.HOME, { replace: true })
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   return (
@@ -91,7 +108,7 @@ export const RootLayout: React.FC = () => {
             setLoginRole("student")
             setLoginOpen(true)
           }}
-          onLogout={handleLogout}
+          onLogout={() => setLogoutConfirmOpen(true)}
           setPage={handleNavigate}
           currentPage={currentPage}
         />
@@ -111,6 +128,12 @@ export const RootLayout: React.FC = () => {
         <AksiFooter setPage={handleNavigate} />
       </div>
 
+      <LogoutConfirmModal
+        isOpen={logoutConfirmOpen}
+        onCancel={() => setLogoutConfirmOpen(false)}
+        onConfirm={confirmLogout}
+      />
+
       {/* Auth / Login Modal */}
       <AuthModal
         isOpen={loginOpen}
@@ -119,15 +142,11 @@ export const RootLayout: React.FC = () => {
         setAuthMode={setAuthMode}
         loginRole={loginRole}
         setLoginRole={setLoginRole}
-        onSuccess={(selectedRole) => {
-          setRole(selectedRole)
-          if (selectedRole === "admin") {
-            navigate(ROUTES.ADMIN)
-          } else {
-            navigate(ROUTES.HOME)
-          }
-        }}
+        onSuccess={() => setRedirectAfterLogin(true)}
       />
+
+      {/* Opens after a "Lupa kata sandi" email link */}
+      <ResetPasswordModal />
     </div>
   )
 }

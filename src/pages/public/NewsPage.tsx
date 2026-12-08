@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react"
 import { useSearchParams } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
-import { ArticleItem } from "../../types"
+import { ArticleItem, ACHIEVEMENT_CATEGORIES } from "../../types"
 import NewsCard from "../../components/common/NewsCard"
 import NewsDetailModal from "../../components/common/NewsDetailModal"
 
@@ -9,15 +9,7 @@ export interface NewsPageProps {
   items?: ArticleItem[]
 }
 
-const CATEGORIES = [
-  "Semua",
-  "Akademik dan Ilmiah",
-  "Olahraga",
-  "Seni dan Budaya",
-  "Teknologi dan Inovasi",
-  "Kewirausahaan",
-  "Pengabdian dan Sosial",
-]
+const CATEGORIES = ["Semua", ...ACHIEVEMENT_CATEGORIES]
 
 const NEWS_PAGE_SIZE = 9
 
@@ -233,7 +225,7 @@ export const NewsPage: React.FC<NewsPageProps> = ({
         {/* 3-Column News Card Grid */}
         {filtered.length > 0 ? (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {filtered.slice(0, visibleCount).map((item, idx) => (
                 <NewsCard
                   key={item.title + idx}

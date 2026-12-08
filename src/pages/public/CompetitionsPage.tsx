@@ -246,13 +246,19 @@ export const CompetitionsPage: React.FC<CompetitionsPageProps> = ({
           const categoryClass = isNonAcademic ? "non-akademik" : "akademik"
           return (
             <div className={`competition-card ${categoryClass}`} key={c.title + i}>
-              <div className={`competition-visual ${categoryClass}`}>
+              {c.posterUrl ? (
+                      <div className={`competition-visual ${categoryClass} has-poster`}>
+                        <img src={c.posterUrl} alt={`Poster ${c.title}`} loading="lazy" />
+                      </div>
+                    ) : (
+                    <div className={`competition-visual ${categoryClass}`}>
                 <span>OPEN</span>
                 <Icon
                   name={i % 3 === 0 ? "file" : i % 3 === 1 ? "grid" : "award"}
                   size={36}
                 />
               </div>
+                    )}
               <div className="competition-content">
                 <span className="category">{c.category}</span>
                 <h3>{c.title}</h3>

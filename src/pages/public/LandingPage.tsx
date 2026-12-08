@@ -8,12 +8,13 @@ import {
   IconName,
   ReviewItem,
 } from "../../types"
-import { defaultStudentProfile } from "../../services/mockData"
 import NewsCard from "../../components/common/NewsCard"
 import NewsDetailModal from "../../components/common/NewsDetailModal"
 import CompetitionDetailModal from "../../components/common/CompetitionDetailModal"
 import { getCompetitionStatus, parseCompetitionDeadline } from "../../services/competitionDates"
 import { useCompetitionClock } from "../../hooks/useCompetitionClock"
+import { useScrollReveal } from "../../hooks/useScrollReveal"
+import type { PublicFeedStatus } from "../../context/AppContext"
 
 export interface LandingPageProps {
   onNavigate?: (page: string) => void
@@ -24,8 +25,25 @@ export interface LandingPageProps {
   onSelectSubmission?: (id: number | string) => void
   onLogout?: () => void
   competitions?: CompetitionItem[]
+  competitionsStatus?: PublicFeedStatus
   articles?: ArticleItem[]
+  articlesStatus?: PublicFeedStatus
   reviews?: ReviewItem[]
+}
+
+function FeedSkeletons({ news = false }: { news?: boolean }) {
+  return [1, 2, 3, 4].map((card) => (
+    <div key={card} aria-hidden="true" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className={`feed-skeleton-part ${news ? "aspect-square" : "aspect-[4/5]"}`} />
+      <div className={`flex flex-col gap-3 p-5 ${news ? "sm:p-6" : ""}`}>
+        <div className="feed-skeleton-part h-5 w-24 rounded-full" />
+        <div className="feed-skeleton-part h-4 w-4/5 rounded" />
+        <div className="feed-skeleton-part h-3 w-2/3 rounded" />
+        <div className={`feed-skeleton-part mt-2 rounded-lg ${news ? "h-14" : "h-8"}`} />
+        <div className={`feed-skeleton-part mt-1 rounded-lg ${news ? "ml-auto h-4 w-32" : "h-10"}`} />
+      </div>
+    </div>
+  ))
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -36,7 +54,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onLogin = () => {},
   onSelectSubmission = () => {},
   competitions = [],
+  competitionsStatus = "ready",
   articles = [],
+  articlesStatus = "ready",
   reviews = [],
 }) => {
   const [selectedArticle, setSelectedArticle] = useState<ArticleItem | null>(
@@ -49,9 +69,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     if (selectedCompetition && getCompetitionStatus(selectedCompetition, competitionNow) !== "active") setSelectedCompetition(null)
   }, [selectedCompetition, competitionNow])
 
-  const studentReviews = reviews.filter(
-    (r) => r.nim === defaultStudentProfile.nim,
-  )
+  const pageRef = useScrollReveal<HTMLDivElement>()
+  // Size the first screen (hero + feature strip) to the viewport below the sticky header.
+  useEffect(() => {
+    const page = pageRef.current
+    const header = document.querySelector<HTMLElement>(".glass-header-wrapper")
+    if (!page || !header) return
+    const sync = () => page.style.setProperty("--landing-header-h", `${header.offsetHeight}px`)
+    sync()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(sync)
+    ro.observe(header)
+    return () => ro.disconnect()
+  }, [pageRef])
+
+  const studentReviews = role === "student" ? reviews : []
 
   const totalCount = studentReviews.length
   const pendingCount = studentReviews.filter((r) => r.status === "Menunggu").length
@@ -61,7 +93,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     .map((item) => ({ item, deadline: parseCompetitionDeadline(item.deadlineAt || item.deadline) }))
     .filter((entry): entry is { item: CompetitionItem; deadline: number } => entry.deadline !== null && entry.deadline >= competitionNow)
     .sort((a, b) => a.deadline - b.deadline)
-    .slice(0, 3)
+    .slice(0, 4)
 
   const stats = [
     {
@@ -95,7 +127,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   ]
 
   return (
-    <div className="index-page-wrapper">
+    <div className="index-page-wrapper" ref={pageRef}>
+      <div className="landing-first-screen">
       {/* 🌟 AksiLestari Inspired Hero with Floating 3D Assets */}
       <AksiHero
         onActionSubmitCompetition={() => onNavigate("submitCompetition")}
@@ -106,13 +139,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         secondaryLabel="Jelajahi Lomba"
       />
 
-      <div className="index-content-container">
+      <div className="index-content-container landing-first-screen__strip">
         {/* 4-Column Feature Bar across bottom of hero */}
         <div
           className="showcase-bottom-features"
           style={{
             borderRadius: "20px",
-            marginBottom: "36px",
             background: "#ffffff",
             border: "1px solid #e2e8f0",
             boxShadow: "0 4px 20px rgba(37, 99, 235, 0.04)",
@@ -179,12 +211,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
         </div>
+      </div>
+      </div>
 
+      <div className="index-content-container">
         {/* Interactive Lower Sections */}
         <div className="index-lower-sections">
           {/* Student Stats or Guest Banner */}
           {role === "student" ? (
-            <div className="stats-grid">
+            <div className="stats-grid" data-reveal-stagger>
               {stats.map((s) => (
                 <div className="stat-card" key={s.label}>
                   <span className={`stat-icon ${s.tone}`}>
@@ -200,7 +235,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           ) : (
             !loggedIn && (
-              <section className="guest-banner">
+              <section className="guest-banner" data-reveal>
                 <span>
                   <Icon name="alert" size={22} />
                 </span>
@@ -220,7 +255,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Student Submissions & Quick Actions */}
           {role === "student" && (
-            <div className="dashboard-grid">
+            <div className="dashboard-grid" data-reveal-stagger>
               <section className="card submissions">
                 <div className="section-head">
                   <div>
@@ -296,7 +331,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                                     ? "approved"
                                     : item.status === "Ditolak"
                                       ? "rejected"
-                                      : "pending"
+                                      : item.status === "Perlu Perbaikan"
+                                        ? "revision"
+                                        : "pending"
                                 }`}
                               >
                                 {item.status === "Menunggu"
@@ -368,7 +405,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Rekomendasi Lomba */}
           <section className="section-block">
-            <div className="section-head" style={{ paddingInline: 0 }}>
+            <div className="section-head" style={{ paddingInline: 0 }} data-reveal>
               <div>
                 <h2>Lomba Terbaru</h2>
                 <p>
@@ -385,12 +422,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </span>
               </button>
             </div>
-            <div className="competition-grid">
-              {activeCompetitions.map(({ item: c }, i) => {
+            <div className="competition-grid" data-reveal-stagger aria-busy={competitionsStatus === "loading"}>
+              {competitionsStatus === "loading" ? <FeedSkeletons /> : activeCompetitions.map(({ item: c }, i) => {
                 const isNonAcademic = (c.category || "").toLowerCase().includes("non")
                 const categoryClass = isNonAcademic ? "non-akademik" : "akademik"
                 return (
                   <div className={`competition-card ${categoryClass}`} key={c.title}>
+                    {c.posterUrl ? (
+                      <div className={`competition-visual ${categoryClass} has-poster`}>
+                        <img src={c.posterUrl} alt={`Poster ${c.title}`} loading="lazy" />
+                      </div>
+                    ) : (
                     <div className={`competition-visual ${categoryClass}`}>
                       <span>{String(i + 1).padStart(2, "0")}</span>
                       <Icon
@@ -398,6 +440,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         size={36}
                       />
                     </div>
+                    )}
                     <div className="competition-content">
                       <span className="category">{c.category}</span>
                       <h3>{c.title}</h3>
@@ -420,8 +463,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 )
               })}
             </div>
-            {activeCompetitions.length === 0 && (
-              <p>Belum ada informasi lomba yang masih dibuka.</p>
+            {competitionsStatus === "loading" && <p className="sr-only" role="status">Memuat informasi lomba…</p>}
+            {competitionsStatus !== "loading" && activeCompetitions.length === 0 && (
+              <p role="status">{competitionsStatus === "error"
+                ? "Informasi lomba belum bisa dimuat. Coba muat ulang halaman."
+                : "Belum ada informasi lomba yang masih dibuka."}</p>
             )}
           </section>
 
@@ -429,6 +475,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <section
             className="card news-section"
             id="index-articles"
+            data-reveal
             style={{ padding: "28px" }}
           >
             <div className="section-head" style={{ marginBottom: "24px" }}>
@@ -448,8 +495,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </span>
               </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {articles.slice(0, 3).map((a, i) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" data-reveal-stagger aria-busy={articlesStatus === "loading"}>
+              {articlesStatus === "loading" ? <FeedSkeletons news /> : articles.slice(0, 4).map((a, i) => (
                 <NewsCard
                   key={a.title + i}
                   item={a}
@@ -458,7 +505,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 />
               ))}
             </div>
-            {articles.length === 0 && <p>Belum ada berita prestasi yang diterbitkan.</p>}
+            {articlesStatus === "loading" && <p className="sr-only" role="status">Memuat berita prestasi…</p>}
+            {articlesStatus !== "loading" && articles.length === 0 && (
+              <p role="status">{articlesStatus === "error"
+                ? "Berita prestasi belum bisa dimuat. Coba muat ulang halaman."
+                : "Belum ada berita prestasi yang diterbitkan."}</p>
+            )}
           </section>
         </div>
       </div>

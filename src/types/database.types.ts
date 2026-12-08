@@ -203,6 +203,13 @@ export type Database = {
           location: string
           organizer: string
           quote: string | null
+          supervisor_name: string | null
+          achievement_type: string | null
+          academic_year: string | null
+          assignment_letter_number: string | null
+          assignment_letter_date: string | null
+          participation_type: string | null
+          group_members: string[]
           rank_description: string
           result_category: string
           skpi_points: number | null
@@ -224,6 +231,13 @@ export type Database = {
           location: string
           organizer: string
           quote?: string | null
+          supervisor_name?: string | null
+          achievement_type?: string | null
+          academic_year?: string | null
+          assignment_letter_number?: string | null
+          assignment_letter_date?: string | null
+          participation_type?: string | null
+          group_members?: string[]
           rank_description: string
           result_category: string
           skpi_points?: number | null
@@ -245,6 +259,13 @@ export type Database = {
           location?: string
           organizer?: string
           quote?: string | null
+          supervisor_name?: string | null
+          achievement_type?: string | null
+          academic_year?: string | null
+          assignment_letter_number?: string | null
+          assignment_letter_date?: string | null
+          participation_type?: string | null
+          group_members?: string[]
           rank_description?: string
           result_category?: string
           skpi_points?: number | null
@@ -365,10 +386,11 @@ export type Database = {
           created_at: string
           deadline_at: string
           description: string
-          email_verified_at: string
+          email_verified_at: string | null
           id: string
           institution_name: string | null
           official_link: string
+          poster_path: string | null
           requirements: string | null
           status: string
           submitter_email: string
@@ -381,7 +403,7 @@ export type Database = {
           created_at?: string
           deadline_at: string
           description: string
-          email_verified_at: string
+          email_verified_at?: string | null
           id?: string
           institution_name?: string | null
           official_link: string
@@ -397,10 +419,11 @@ export type Database = {
           created_at?: string
           deadline_at?: string
           description?: string
-          email_verified_at?: string
+          email_verified_at?: string | null
           id?: string
           institution_name?: string | null
           official_link?: string
+          poster_path?: string | null
           requirements?: string | null
           status?: string
           submitter_email?: string
@@ -640,6 +663,9 @@ export type Database = {
       student_profiles: {
         Row: {
           entry_year: number
+          notify_reviews: boolean
+          notify_competitions: boolean
+          notify_deadlines: boolean
           nim: string
           program_study: string
           user_id: string
@@ -652,6 +678,9 @@ export type Database = {
         }
         Update: {
           entry_year?: number
+          notify_reviews?: boolean
+          notify_competitions?: boolean
+          notify_deadlines?: boolean
           nim?: string
           program_study?: string
           user_id?: string
@@ -677,6 +706,7 @@ export type Database = {
           official_link: string | null
           organizer: string | null
           published_at: string | null
+          poster_path: string | null
           title: string | null
         }
         Insert: {
@@ -687,6 +717,7 @@ export type Database = {
           official_link?: string | null
           organizer?: string | null
           published_at?: string | null
+          poster_path?: string | null
           title?: string | null
         }
         Update: {
@@ -697,6 +728,7 @@ export type Database = {
           official_link?: string | null
           organizer?: string | null
           published_at?: string | null
+          poster_path?: string | null
           title?: string | null
         }
         Relationships: []
@@ -716,6 +748,7 @@ export type Database = {
           public_student_name: string | null
           published_at: string | null
           quote: string | null
+          student_photo_available: boolean | null
           title: string | null
         }
         Insert: {
@@ -754,7 +787,64 @@ export type Database = {
       }
     }
     Functions: {
+      submit_achievement_with_files: {
+        Args: { p_id: string; p_files: Json; p_use_photo_as_news_cover?: boolean }
+        Returns: undefined
+      }
+      update_my_student_profile: {
+        Args: { p_user_id: string; p_full_name: string; p_program_study: string; p_entry_year: number; p_phone: string }
+        Returns: { user_id: string; full_name: string; phone: string | null; nim: string; program_study: string; entry_year: number }[]
+      }
       admin_statistics: { Args: never; Returns: Json }
+      admin_approve_and_publish_competition: {
+        Args: { p_id: string; p_poster_path: string }
+        Returns: string
+      }
+      admin_set_competition_poster: {
+        Args: { p_id: string; p_poster_path: string }
+        Returns: undefined
+      }
+      admin_list_accounts: {
+        Args: { p_query?: string }
+        Returns: {
+          user_id: string
+          email: string
+          full_name: string | null
+          nim: string | null
+          program_study: string | null
+          email_confirmed: boolean
+          blocked: boolean
+          staff_role: string | null
+          staff_active: boolean | null
+          administrator_id: string | null
+          created_at: string
+          total_count: number
+        }[]
+      }
+      admin_set_account_blocked: {
+        Args: { p_user_id: string; p_blocked: boolean }
+        Returns: undefined
+      }
+      admin_make_staff: {
+        Args: { p_user_id: string; p_administrator_id: string }
+        Returns: undefined
+      }
+      admin_demote_staff: {
+        Args: { p_user_id: string; p_action: "to_staff" | "deactivate" }
+        Returns: undefined
+      }
+      admin_create_published_competition: {
+        Args: { p_title: string; p_category: string; p_organizer: string; p_description: string; p_deadline_at: string; p_official_link: string | null; p_poster_path: string }
+        Returns: string
+      }
+      admin_publish_achievement_news: {
+        Args: { p_achievement_id: string; p_title: string; p_category: string; p_body: string; p_entry_year: number; p_photo_attachment_id: string | null }
+        Returns: string
+      }
+      admin_set_published_news_photo: {
+        Args: { p_achievement_id: string; p_photo_attachment_id: string | null }
+        Returns: string
+      }
       create_staff_with_administrator_id: {
         Args: { p_id: string; p_role: string; p_user_id: string }
         Returns: undefined
@@ -797,6 +887,10 @@ export type Database = {
       }
       set_competition_deadline: {
         Args: { p_deadline_at: string; p_id: string }
+        Returns: undefined
+      }
+      set_achievement_photo_consent: {
+        Args: { p_achievement_id: string; p_consent: boolean }
         Returns: undefined
       }
       set_staff_administrator_id: {

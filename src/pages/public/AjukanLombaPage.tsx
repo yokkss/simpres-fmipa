@@ -1,17 +1,13 @@
-import React, { useState, useEffect } from "react"
+import React, { useState } from "react"
+import { PosterInput } from "../../components/common/PosterInput"
 import { useNavigate } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { CustomDropdown } from "../../components/ui/CustomDropdown"
-import { useApp } from "../../context/AppContext"
+import { parseCompetitionSubmissionDeadline } from "../../services/competitionSubmissionDeadline"
+import { requestCompetitionOtp, verifyCompetitionOtp, type OtpChallenge } from "../../services/otpService"
 import { ROUTES } from "../../routes/paths"
 import { SubmitterOrigin } from "../../types"
-import {
-  requestOtpSimulation,
-  verifyOtpSimulation,
-  getCurrentOtpSession,
-  clearOtpSession,
-} from "../../services/otpService"
 
 const ORIGIN_OPTIONS: SubmitterOrigin[] = [
   "Mahasiswa Unud",
@@ -31,11 +27,11 @@ interface FormErrors {
   category?: string
   deadline?: string
   officialLink?: string
+  poster?: string
 }
 
 export const AjukanLombaPage: React.FC = () => {
   const navigate = useNavigate()
-  const { addCompetitionSubmission } = useApp()
 
   // Form State
   const [submitterName, setSubmitterName] = useState("")
@@ -50,41 +46,17 @@ export const AjukanLombaPage: React.FC = () => {
   const [deadline, setDeadline] = useState("")
   const [officialLink, setOfficialLink] = useState("")
   const [requirements, setRequirements] = useState("")
+  const [posterFile, setPosterFile] = useState<File | null>(null)
 
   // Form Validation Errors
   const [errors, setErrors] = useState<FormErrors>({})
 
-  // OTP Verification & Modal Flow State
-  const [showOtpModal, setShowOtpModal] = useState(false)
-  const [otpCode, setOtpCode] = useState("")
-  const [otpError, setOtpError] = useState<string | null>(null)
-  const [isVerifying, setIsVerifying] = useState(false)
-  const [isSendingOtp, setIsSendingOtp] = useState(false)
-  const [isResendingOtp, setIsResendingOtp] = useState(false)
-  const [devOtpCode, setDevOtpCode] = useState<string>("")
-  const [timeLeft, setTimeLeft] = useState<number>(300) // 5 menit
-  const [resendCount, setResendCount] = useState<number>(0)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null)
+  const [code, setCode] = useState("")
+  const [submitError, setSubmitError] = useState("")
   const [isSuccessSubmitted, setIsSuccessSubmitted] = useState(false)
-  const [submittedRefId, setSubmittedRefId] = useState<string>("")
-
-  // Countdown timer effect saat OTP modal terbuka
-  useEffect(() => {
-    let timer: NodeJS.Timeout | undefined
-    if (showOtpModal && !isSuccessSubmitted && timeLeft > 0) {
-      timer = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer)
-            return 0
-          }
-          return prev - 1
-        })
-      }, 1000)
-    }
-    return () => {
-      if (timer) clearInterval(timer)
-    }
-  }, [showOtpModal, isSuccessSubmitted, timeLeft])
+  const [submittedRefId, setSubmittedRefId] = useState("")
 
   // Validasi format email
   const isValidEmail = (email: string) => {
@@ -101,7 +73,7 @@ export const AjukanLombaPage: React.FC = () => {
     }
   }
 
-  // Validasi seluruh input form sebelum membuka langkah OTP
+  // Validasi seluruh input form
   const validateForm = (): boolean => {
     const errs: FormErrors = {}
 
@@ -137,9 +109,9 @@ export const AjukanLombaPage: React.FC = () => {
     if (!deadline) {
       errs.deadline = "Batas waktu pendaftaran wajib ditentukan"
     } else {
-      const selectedDeadline = new Date(deadline).getTime()
-      if (isNaN(selectedDeadline)) {
-        errs.deadline = "Format tanggal deadline tidak valid"
+      const selectedDeadline = parseCompetitionSubmissionDeadline(deadline)
+      if (selectedDeadline === null) {
+        errs.deadline = "Tanggal dan jam batas pendaftaran tidak valid"
       } else if (selectedDeadline <= Date.now()) {
         errs.deadline =
           "Batas pendaftaran tidak boleh sudah terlewati (harus di masa depan)"
@@ -153,108 +125,60 @@ export const AjukanLombaPage: React.FC = () => {
         "Tautan harus diawali dengan http:// atau https:// (contoh: https://instagram.com/panitia)"
     }
 
+    if (!posterFile) {
+      errs.poster = "Poster / pamflet lomba wajib diunggah"
+    }
+
     setErrors(errs)
     return Object.keys(errs).length === 0
   }
 
-  // Handle klik tombol Kirim Pengajuan -> Memulai verifikasi OTP
-  const handleOpenOtp = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-
+    if (isSubmitting) return
     if (!validateForm()) {
-      // Scroll ke atas form jika ada error
       window.scrollTo({ top: 180, behavior: "smooth" })
       return
     }
-
-    setIsSendingOtp(true)
-    const res = await requestOtpSimulation(
-      submitterEmail.trim(),
-      submitterName.trim(),
-    )
-    setIsSendingOtp(false)
-
-    if (res.success && res.session) {
-      setDevOtpCode(res.session.code)
-      setTimeLeft(300)
-      setOtpCode("")
-      setOtpError(null)
-      setShowOtpModal(true)
-      setResendCount(res.session.resendCount)
-    } else {
-      alert(res.message)
+    setIsSubmitting(true)
+    setSubmitError("")
+    try {
+      const issued = await requestCompetitionOtp({
+        submitterName: submitterName.trim(), submitterEmail: submitterEmail.trim(),
+        submitterOrigin: submitterOrigin as SubmitterOrigin, institutionName: institutionName.trim() || undefined,
+        title: title.trim(), description: description.trim(), category, deadline,
+        officialLink: officialLink.trim(), requirements: requirements.trim() || undefined,
+      }, posterFile as File)
+      if ("reference" in issued) {
+        // OTP is switched off on the server: the submission is already in the admin queue.
+        setSubmittedRefId(issued.reference)
+        setIsSuccessSubmitted(true)
+        return
+      }
+      setChallenge(issued)
+      setCode("")
+    } catch (error) {
+      setSubmitError(error instanceof Error && error.name === "Error" ? error.message : "Kode belum dapat dikirim. Coba lagi.")
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
-  // Handle kirim ulang kode OTP
-  const handleResendOtp = async () => {
-    if (timeLeft > 0 && timeLeft > 240) {
-      setOtpError("Harap tunggu beberapa saat sebelum meminta kode baru.")
-      return
-    }
-
-    setIsResendingOtp(true)
-    const res = await requestOtpSimulation(
-      submitterEmail.trim(),
-      submitterName.trim(),
-    )
-    setIsResendingOtp(false)
-
-    if (res.success && res.session) {
-      setDevOtpCode(res.session.code)
-      setTimeLeft(300)
-      setOtpCode("")
-      setOtpError(null)
-      setResendCount(res.session.resendCount)
-    } else {
-      setOtpError(res.message)
-    }
-  }
-
-  // Handle proses verifikasi kode OTP
-  const handleVerifyOtp = async () => {
-    if (!otpCode.trim() || otpCode.trim().length !== 6) {
-      setOtpError("Masukkan 6 digit kode verifikasi OTP yang valid.")
-      return
-    }
-
-    setIsVerifying(true)
-    setOtpError(null)
-
-    const result = await verifyOtpSimulation(
-      submitterEmail.trim(),
-      otpCode.trim(),
-    )
-    setIsVerifying(false)
-
-    if (result.success) {
-      // Masukkan ke antrean admin dengan status "pending"
-      const createdItem = addCompetitionSubmission({
-        submitterName: submitterName.trim(),
-        submitterEmail: submitterEmail.trim(),
-        submitterOrigin: submitterOrigin as SubmitterOrigin,
-        institutionName: institutionName.trim() || undefined,
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        deadline,
-        officialLink: officialLink.trim(),
-        requirements: requirements.trim() || undefined,
-      })
-
-      setSubmittedRefId(createdItem.id)
+  const handleVerify = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (isSubmitting || !challenge || !/^\d{6}$/.test(code)) return
+    setIsSubmitting(true)
+    setSubmitError("")
+    try {
+      setSubmittedRefId(await verifyCompetitionOtp(challenge, code))
+      setChallenge(null)
+      setCode("")
       setIsSuccessSubmitted(true)
-      clearOtpSession()
-    } else {
-      setOtpError(result.message)
+    } catch (error) {
+      setSubmitError(error instanceof Error && error.name === "Error" ? error.message : "Pengajuan belum dapat dikonfirmasi. Coba lagi.")
+    } finally {
+      setIsSubmitting(false)
     }
-  }
-
-  // Format countdown mm:ss
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`
   }
 
   return (
@@ -284,19 +208,34 @@ export const AjukanLombaPage: React.FC = () => {
             Alur Pengajuan & Verifikasi Informasi Lomba
           </h4>
           <p className="text-slate-600 leading-relaxed text-xs sm:text-sm">
-            Setelah Anda mengisi formulir, sistem akan melakukan{" "}
-            <b>simulasi verifikasi OTP email</b> untuk memastikan keaslian
-            kontak pengaju. Setelah terverifikasi, pengajuan akan masuk antrean
-            review admin FMIPA dengan status <b>Pending</b>. Admin memverifikasi
-            langsung melalui tautan resmi yang dicantumkan sebelum diterbitkan
-            ke portal. <i>Tidak perlu mengunggah gambar/poster lomba.</i>
+            Setelah email diverifikasi dengan OTP, pengajuan masuk antrean admin dengan status <b>Pending</b>. Admin memeriksa informasi, tautan resmi, dan poster sebelum menerbitkannya. Poster yang kamu unggah akan tampil di halaman Informasi Lomba.
           </p>
         </div>
       </div>
 
       {/* Form Card */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
-        <form onSubmit={handleOpenOtp} noValidate>
+        {challenge ? (
+          <form onSubmit={handleVerify} className="max-w-md space-y-4">
+            <h2 className="text-lg font-bold">Verifikasi email</h2>
+            <p>Kode dikirim ke <b>{submitterEmail.trim()}</b>. Kode berlaku 5 menit.</p>
+            <label htmlFor="competition-otp" className="block font-semibold">Kode OTP</label>
+            <input id="competition-otp" className="w-full rounded-xl border border-slate-300 p-3"
+              inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
+            {submitError && <p role="alert" className="text-sm text-red-600">{submitError}</p>}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="secondary" disabled={isSubmitting}
+                onClick={() => { setChallenge(null); setCode(""); setSubmitError("") }}>
+                Kembali / minta kode baru
+              </button>
+              <button type="submit" className="primary" disabled={isSubmitting || code.length !== 6}>
+                {isSubmitting ? "Memverifikasi…" : "Verifikasi dan Kirim"}
+              </button>
+            </div>
+          </form>
+        ) : (
+        <form onSubmit={handleSubmit} noValidate>
           {/* Bagian 1: Identitas Pengaju */}
           <div className="mb-8">
             <div className="flex items-center gap-2 mb-4 pb-2 border-b border-slate-100">
@@ -363,8 +302,7 @@ export const AjukanLombaPage: React.FC = () => {
                   }`}
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Email ini akan digunakan untuk simulasi verifikasi kode OTP 6
-                  digit.
+                  Email ini digunakan sebagai kontak pengaju.
                 </p>
                 {errors.submitterEmail && (
                   <p className="mt-1 text-xs text-red-500 flex items-center gap-1">
@@ -499,7 +437,7 @@ export const AjukanLombaPage: React.FC = () => {
                   }`}
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Harus berupa tanggal dan waktu di masa yang akan datang.
+                  Pilih tanggal dan jam di masa depan dalam WITA.
                 </p>
                 {errors.deadline && (
                   <p className="mt-1 text-xs text-red-500 flex items-center gap-1">
@@ -540,6 +478,26 @@ export const AjukanLombaPage: React.FC = () => {
                 {errors.officialLink && (
                   <p className="mt-1 text-xs text-red-500 flex items-center gap-1">
                     <Icon name="alert" size={14} /> {errors.officialLink}
+                  </p>
+                )}
+              </div>
+
+              {/* Poster / Pamflet Lomba */}
+              <div className="md:col-span-2">
+                <label htmlFor="submission-poster" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                  Poster / Pamflet Lomba <span className="text-red-500">*</span>
+                </label>
+                <PosterInput
+                  id="submission-poster"
+                  file={posterFile}
+                  onChange={(file) => {
+                    setPosterFile(file)
+                    if (errors.poster) setErrors((prev) => ({ ...prev, poster: undefined }))
+                  }}
+                />
+                {errors.poster && (
+                  <p className="mt-1 text-xs text-red-500 flex items-center gap-1">
+                    <Icon name="alert" size={14} /> {errors.poster}
                   </p>
                 )}
               </div>
@@ -588,11 +546,11 @@ export const AjukanLombaPage: React.FC = () => {
             </div>
           </div>
 
+          {submitError && <p role="alert" className="text-sm text-red-600 mb-4">{submitError}</p>}
           {/* Action Button */}
           <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
             <p className="text-xs text-slate-500">
-              Pastikan seluruh informasi telah sesuai. Setelah menekan tombol
-              berikut, sistem akan mengirimkan 6 digit kode OTP ke email Anda.
+              Pastikan seluruh informasi telah sesuai sebelum mengirim pengajuan.
             </p>
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
@@ -604,155 +562,22 @@ export const AjukanLombaPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isSendingOtp}
+                disabled={isSubmitting}
                 className="primary flex-1 sm:flex-none justify-center px-6 py-2.5 shadow-sm disabled:opacity-60"
               >
-                {isSendingOtp ? "Mengirim Kode OTP ke Email..." : "Lanjut ke Verifikasi OTP"}
+                {isSubmitting ? "Mengirim kode…" : "Kirim Kode OTP"}
                 <Icon name="arrow" size={16} />
               </button>
             </div>
           </div>
         </form>
+        )}
       </div>
 
-      {/* Modal / Step Simulasi Verifikasi OTP */}
-      {showOtpModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-slate-200/90 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
-            {/* Tutup Modal jika belum sukses */}
-            {!isSuccessSubmitted && (
-              <button
-                type="button"
-                className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-2 rounded-full hover:bg-slate-100 transition-all"
-                onClick={() => setShowOtpModal(false)}
-                aria-label="Tutup"
-              >
-                <Icon name="close" size={20} />
-              </button>
-            )}
+      {isSuccessSubmitted && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-slate-200/90 shadow-2xl relative">
 
-            {!isSuccessSubmitted ? (
-              <div>
-                {/* Header Modal */}
-                <div className="text-center mb-6">
-                  <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3 shadow-inner">
-                    <Icon name="clock" size={28} />
-                  </div>
-                  <h3 className="text-xl font-bold text-slate-900">
-                    Verifikasi Email Anda
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                    Kode OTP 6-digit telah dikirimkan ke alamat email:
-                    <br />
-                    <span className="font-semibold text-blue-700">
-                      {submitterEmail}
-                    </span>
-                  </p>
-                </div>
-
-                {/* Banner Email Masuk Resmi */}
-                <div className="bg-blue-50 border border-blue-200/90 rounded-2xl p-4 mb-5 text-xs text-blue-950">
-                  <div className="flex items-center gap-2 font-bold text-blue-950 mb-1">
-                    <Icon name="bell" size={16} />
-                    <span>Periksa Kotak Masuk Email Anda</span>
-                  </div>
-                  <p className="leading-relaxed text-[11.5px] text-blue-800">
-                    Buka email Anda dan salin 6 digit kode OTP yang dikirimkan oleh <b>SIMPRES FMIPA</b>. Periksa juga folder <b>Spam</b> jika belum muncul di Kotak Masuk utama.
-                  </p>
-                </div>
-
-                {/* Input OTP 6 Digit */}
-                <div className="mb-5">
-                  <label className="block text-center text-xs font-semibold text-slate-600 mb-2">
-                    Masukkan 6 Digit Kode OTP
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, "")
-                      setOtpCode(val)
-                      if (otpError) setOtpError(null)
-                    }}
-                    placeholder="Contoh: 123456"
-                    className="w-full text-center text-2xl font-mono tracking-widest py-3 px-4 bg-slate-50 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:bg-white text-slate-900 transition-all font-bold"
-                  />
-                  {otpError && (
-                    <p className="mt-2 text-xs text-red-500 text-center font-medium flex items-center justify-center gap-1">
-                      <Icon name="alert" size={14} /> {otpError}
-                    </p>
-                  )}
-                </div>
-
-                {/* Masa Berlaku Countdown & Resend */}
-                <div className="flex items-center justify-between text-xs text-slate-500 mb-6 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                  <div className="flex items-center gap-1.5">
-                    <Icon name="clock" size={15} />
-                    <span>Masa berlaku:</span>
-                    <b
-                      className={
-                        timeLeft < 60
-                          ? "text-red-500 font-bold"
-                          : "text-blue-700 font-bold"
-                      }
-                    >
-                      {formatTime(timeLeft)}
-                    </b>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={handleResendOtp}
-                      disabled={resendCount >= 3 || isResendingOtp}
-                      className={`font-semibold transition-colors underline cursor-pointer ${
-                        resendCount >= 3 || isResendingOtp
-                          ? "text-slate-400 cursor-not-allowed"
-                          : "text-blue-600 hover:text-blue-800"
-                      }`}
-                    >
-                      {isResendingOtp
-                        ? "Mengirim ulang..."
-                        : `Kirim Ulang OTP ${
-                            resendCount > 0 ? `(${resendCount}/3)` : ""
-                          }`}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Tombol Aksi Verifikasi */}
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="secondary flex-1 justify-center py-2.5"
-                    onClick={() => setShowOtpModal(false)}
-                    disabled={isVerifying}
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="button"
-                    className="primary flex-1 justify-center py-2.5 font-bold"
-                    onClick={handleVerifyOtp}
-                    disabled={isVerifying || otpCode.length !== 6}
-                  >
-                    {isVerifying ? (
-                      <span className="flex items-center gap-2">
-                        <span className="animate-spin text-sm">⏳</span>{" "}
-                        Memverifikasi...
-                      </span>
-                    ) : (
-                      "Verifikasi & Ajukan"
-                    )}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Tampilan Sukses Setelah Verifikasi Berhasil */
               <div className="text-center py-4">
                 <div className="w-16 h-16 rounded-3xl bg-green-100 text-green-600 flex items-center justify-center mx-auto mb-4 shadow-sm animate-bounce">
                   <Icon name="check" size={32} />
@@ -762,8 +587,7 @@ export const AjukanLombaPage: React.FC = () => {
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 mb-4 leading-relaxed">
                   Terima kasih atas kontribusi Anda. Pengajuan informasi lomba{" "}
-                  <b>"{title}"</b> telah berhasil melewati simulasi verifikasi
-                  OTP dan saat ini telah masuk antrean admin dengan status:
+                  <b>"{title}"</b> telah masuk antrean admin dengan status:
                 </p>
 
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold mb-4 border border-amber-300">
@@ -806,8 +630,8 @@ export const AjukanLombaPage: React.FC = () => {
                       setOfficialLink("")
                       setDeadline("")
                       setRequirements("")
+                      setPosterFile(null)
                       setIsSuccessSubmitted(false)
-                      setShowOtpModal(false)
                     }}
                   >
                     Ajukan Informasi Lomba Lain
@@ -816,7 +640,6 @@ export const AjukanLombaPage: React.FC = () => {
                     type="button"
                     className="primary w-full justify-center py-2.5 text-xs sm:text-sm font-bold"
                     onClick={() => {
-                      setShowOtpModal(false)
                       navigate(ROUTES.COMPETITIONS)
                     }}
                   >
@@ -824,7 +647,6 @@ export const AjukanLombaPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-            )}
           </div>
         </div>
       )}

@@ -1,15 +1,15 @@
-# AGENTS.md — Figma Make Project Rules
+# AGENTS.md — SIMPRES FMIPA Project Rules
 
 ## 1. Project Overview
 
-This project is a React + Vite + Tailwind CSS application running inside Figma Make.
+SIMPRES FMIPA is a React + Vite + Tailwind CSS application developed locally and deployed to Vercel. Supabase provides the database, auth, storage, and edge functions.
 
 ### Development Environment
 
-- The Vite development server is already running on `$PORT` (default 8443).
-- Do not start another development server.
-- Changes to source files are reflected through hot reload.
-- The user can inspect the application through the existing preview panel.
+- Run the app locally with `npm run dev` on `$PORT` (default 8443). The server is not always running; do not assume it is.
+- `api/` holds Vercel Functions that proxy to Supabase edge functions. In local dev, `server/studentLoginProxy.ts` serves `/api/student-login` and `/api/staff-login` (not `/api/competition-otp`).
+- Deploy with the Vercel CLI (`npx vercel@latest deploy --prod`). The GitHub repo is not connected to Vercel, so a push does not deploy.
+- Supabase migrations (`supabase/migrations/`) and edge functions (`supabase/functions/`) are deployed separately from Vercel.
 
 ### Canonical Project Structure
 
@@ -20,7 +20,10 @@ Start with the relevant files below. Only inspect other files when required by i
 - `src/index.css` — Global CSS and Tailwind CSS v4 entrypoint.
 - `index.html` — Vite HTML shell.
 - `package.json` — Dependencies and scripts.
-- `vite.config.ts` — Vite, React, Tailwind CSS, and Figma Make configuration.
+- `vite.config.ts` — Vite, React, Tailwind CSS, and the local dev login proxy.
+- `src/routes/AppRoutes.tsx` — Routes and role guards.
+- `src/context/AppContext.tsx` — Auth state and Supabase data actions.
+- `supabase/` — Migrations, edge functions, and backend docs.
 - `.mise.toml` — Toolchain versions.
 
 ### Technology Stack
@@ -189,11 +192,10 @@ When implementing or modifying UI:
 
 ## 7. Development Server Rules
 
-- The existing Vite development server is already running.
-- Do not start another Vite server.
-- Do not terminate or restart the existing server unless explicitly requested or genuinely necessary and authorized.
+- If a Vite dev server is already running, reuse it instead of starting another one.
+- Do not start a dev server unless the user asks for it or browser testing is authorized.
+- Do not terminate or restart the user's server unless explicitly requested.
 - Do not launch background processes solely for unnecessary verification.
-- Rely on the existing hot reload workflow for source changes.
 
 ## 8. Browser Media and Scratchpad Cleanup
 

@@ -1,6 +1,7 @@
 import React from "react"
 import { useNavigate } from "react-router-dom"
 import { ROUTES } from "../../routes/paths"
+import { ACHIEVEMENT_CATEGORIES } from "../../types"
 
 type Page = "dashboard" | "submit" | "portfolio" | "competitions" | "news" | "settings" | "admin" | "adminAnalytics"
 
@@ -88,48 +89,13 @@ export const AksiFooter: React.FC<{ setPage: (p: Page) => void }> = ({
           <div className="aksi-footer-col">
             <h4 className="footer-col-title">Bidang Prestasi</h4>
             <ul className="footer-links-list">
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleNewsCategoryClick("Akademik dan Ilmiah")}
-                >
-                  Sains Eksakta & Olimpiade
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleNewsCategoryClick("Akademik dan Ilmiah")}
-                >
-                  Program Kreativitas Mahasiswa (PKM)
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleNewsCategoryClick("Teknologi dan Inovasi")
-                  }
-                >
-                  Teknologi & Solusi Digital
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleNewsCategoryClick("Olahraga")}
-                >
-                  Olahraga & Seni Budaya
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleNewsCategoryClick("Akademik dan Ilmiah")}
-                >
-                  Kompetisi Internasional
-                </button>
-              </li>
+              {ACHIEVEMENT_CATEGORIES.map((category) => (
+                <li key={category}>
+                  <button type="button" onClick={() => handleNewsCategoryClick(category)}>
+                    {category}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
 

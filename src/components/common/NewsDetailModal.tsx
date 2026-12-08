@@ -2,8 +2,9 @@ import React, { useState } from "react"
 import { createPortal } from "react-dom"
 import Icon from "../ui/Icon"
 import { ArticleItem } from "../../types"
-import { getStudentInitials, formatPhotoCredit } from "./NewsCard"
+import { StudentAvatar, formatPhotoCredit } from "./NewsCard"
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock"
+import { defaultNewsCover } from "../../services/newsCovers"
 
 export interface NewsDetailModalProps {
   article: ArticleItem | null
@@ -15,13 +16,14 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false)
+  const [failedImage, setFailedImage] = useState("")
 
   useBodyScrollLock(Boolean(article))
 
   if (!article) return null
 
-  const initials = getStudentInitials(article.student)
-  const photoCredit = formatPhotoCredit(article.credit)
+  const useDefault = failedImage === article.image
+  const photoCredit = formatPhotoCredit(useDefault ? "Unsplash" : article.credit)
 
   const defaultQuote =
     article.quote ||
@@ -48,7 +50,7 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
         aria-label="Tutup detail berita"
       />
 
-      <section className="detail-panel max-w-3xl bg-white rounded-3xl overflow-hidden shadow-2xl relative z-10 max-h-[92vh] flex flex-col border border-slate-100">
+      <section className="detail-panel bg-white rounded-3xl overflow-hidden shadow-2xl relative z-10 max-h-[92vh] flex flex-col border border-slate-100" style={{ width: "min(1040px, 100%)" }}>
         {/* Floating Close Button */}
         <button
           type="button"
@@ -59,65 +61,38 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
           <Icon name="close" size={18} />
         </button>
 
-        {/* Scrollable Container with Photo at top */}
-        <div className="overflow-y-auto flex-1">
-          {/* Top Photo Banner */}
-          <div className="relative h-60 sm:h-80 w-full overflow-hidden bg-slate-100">
-            <img
-              src={article.image}
-              alt={article.title}
-              className="w-full h-full object-cover"
-            />
-            {/* Top-Left FMIPA Badge */}
-            <span className="absolute top-4 left-4 bg-[#0f172a]/80 backdrop-blur-sm text-white text-[11px] font-bold px-3 py-1 rounded-md tracking-wider uppercase shadow-sm">
-              FMIPA UNUD
-            </span>
-            {/* Bottom-Right Photo Credit Badge */}
-            <span className="absolute bottom-3 right-3 bg-[#0f172a]/70 backdrop-blur-sm text-white text-[10px] font-normal px-2.5 py-1 rounded-md shadow-sm">
-              {photoCredit}
-            </span>
-          </div>
-
-          {/* Content Body */}
-          <div className="p-6 sm:p-8 space-y-6">
-            {/* Category & Level Badges */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="bg-blue-50 text-blue-600 border border-blue-100 text-xs font-bold px-3.5 py-1 rounded-full uppercase tracking-wide">
-                {article.category}
+        {/* Scrollable body: photo and key facts on the left, story on the right (stacked on phones). */}
+        <div className="overflow-y-auto flex-1 md:flex md:items-start">
+          <aside className="p-5 sm:p-6 md:pr-0 md:w-[40%] md:shrink-0 space-y-4">
+            <div className="relative w-full aspect-square overflow-hidden rounded-2xl bg-slate-900">
+              {/* Blurred copy fills the frame when the photo is not square; the photo itself is shown whole. */}
+              <img
+                src={useDefault ? defaultNewsCover : article.image}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60"
+              />
+              <img
+                src={useDefault ? defaultNewsCover : article.image}
+                onError={() => setFailedImage(article.image)}
+                alt={article.title}
+                className="relative w-full h-full object-contain"
+              />
+              {/* Top-Left FMIPA Badge */}
+              <span className="absolute top-3 left-3 bg-[#0f172a]/80 backdrop-blur-sm text-white text-[11px] font-bold px-3 py-1 rounded-md tracking-wider uppercase shadow-sm">
+                FMIPA UNUD
               </span>
-              <span className="bg-emerald-50 text-emerald-700 border border-emerald-100 text-xs font-medium px-3.5 py-1 rounded-full flex items-center gap-1.5">
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-                </svg>
-                Tingkat {article.level}
+              {/* Bottom-Right Photo Credit Badge */}
+              <span className="absolute bottom-3 right-3 bg-[#0f172a]/70 backdrop-blur-sm text-white text-[10px] font-normal px-2.5 py-1 rounded-md shadow-sm">
+                {photoCredit}
               </span>
             </div>
 
-            {/* Title */}
-            <h1
-              id="news-modal-title"
-              className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug"
-            >
-              {article.title}
-            </h1>
-
             {/* Student Profile Card */}
             <div className="border border-slate-200/80 rounded-2xl p-4 sm:p-5 bg-white shadow-sm flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-sm">
-                {initials}
-              </div>
+              <StudentAvatar name={article.student} photo={article.studentPhoto} className="w-12 h-12 rounded-full text-sm shrink-0 shadow-sm" />
               <div className="flex flex-col min-w-0">
-                <span className="text-base font-bold text-slate-900 leading-tight">
+                <span className="text-base font-bold text-slate-900 leading-snug break-words">
                   {article.student}
                 </span>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 mt-1 flex-wrap">
@@ -136,7 +111,7 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
             </div>
 
             {/* Two Highlight Info Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-3">
               {/* Card 1: Pencapaian Prestasi */}
               <div className="border border-blue-100 bg-[#f8fbff] rounded-2xl p-4 sm:p-5 flex items-center gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-blue-100/70 text-blue-600 flex items-center justify-center shrink-0">
@@ -194,6 +169,40 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
                 </div>
               </div>
             </div>
+          </aside>
+
+          {/* Content Body */}
+          <div className="p-5 sm:p-8 space-y-6 md:flex-1 md:min-w-0">
+            {/* Category & Level Badges */}
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="bg-blue-50 text-blue-600 border border-blue-100 text-xs font-bold px-3.5 py-1 rounded-full uppercase tracking-wide">
+                {article.category}
+              </span>
+              <span className="bg-emerald-50 text-emerald-700 border border-emerald-100 text-xs font-medium px-3.5 py-1 rounded-full flex items-center gap-1.5">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+                </svg>
+                Tingkat {article.level}
+              </span>
+            </div>
+
+            {/* Title */}
+            <h1
+              id="news-modal-title"
+              className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug"
+            >
+              {article.title}
+            </h1>
 
             {/* Description Paragraph */}
             <div className="text-slate-700 text-sm sm:text-[15px] leading-relaxed">

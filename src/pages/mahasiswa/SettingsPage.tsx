@@ -1,50 +1,108 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { CustomDropdown } from "../../components/ui/CustomDropdown"
 import { useApp } from "../../context/AppContext"
 
-const PRODI_OPTIONS = [
-  "Informatika",
-  "Matematika",
-  "Kimia",
-  "Fisika",
-  "Biologi",
-  "Farmasi",
-]
+import {
+  STUDENT_PROGRAMS as PRODI_OPTIONS, getStudentAccount, saveStudentProfile, changeStudentPassword,
+  saveStudentAvatar, setStudentNotification, type NotificationKey, type StudentAccount,
+} from "../../services/accountSettings"
 
 export const SettingsPage: React.FC = () => {
-  const { currentUser } = useApp()
+  const { currentUser, setCurrentUser, avatarUrl, setAvatarUrl } = useApp()
   const [tab, setTab] = useState<"profile" | "notifications" | "security">(
     "profile",
   )
   const [saved, setSaved] = useState(false)
   const [passwordSaved, setPasswordSaved] = useState(false)
 
-  // Profile Form States
-  const [nama, setNama] = useState(currentUser?.name || "")
-  const [nim, setNim] = useState(currentUser?.nim || "")
-  const [prodi, setProdi] = useState(currentUser?.prodi || "")
-  const [angkatan, setAngkatan] = useState(
-    currentUser?.entryYear ? String(currentUser.entryYear) : "",
-  )
-  const [email, setEmail] = useState(currentUser?.email || "")
+  const [account, setAccount] = useState<StudentAccount | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
+  const [reload, setReload] = useState(0)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [savingPassword, setSavingPassword] = useState(false)
+  const [profileError, setProfileError] = useState("")
+  const [passwordError, setPasswordError] = useState("")
+  const activeId = useRef(currentUser?.id)
+  activeId.current = currentUser?.id
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+
+  const [nama, setNama] = useState("")
+  const [nim, setNim] = useState("")
+  const [prodi, setProdi] = useState("")
+  const [angkatan, setAngkatan] = useState("")
+  const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
 
-  useEffect(() => {
-    if (currentUser) {
-      if (currentUser.name) setNama(currentUser.name)
-      if (currentUser.nim) setNim(currentUser.nim)
-      if (currentUser.prodi) setProdi(currentUser.prodi)
-      if (currentUser.entryYear) setAngkatan(String(currentUser.entryYear))
-      if (currentUser.email) setEmail(currentUser.email)
-    }
-  }, [currentUser])
+  const fillProfile = (value: StudentAccount) => {
+    setNama(value.name); setNim(value.nim); setProdi(value.prodi)
+    setAngkatan(String(value.entryYear)); setEmail(value.email); setPhone(value.phone)
+  }
 
-  // Notification Preferences
-  const [notifVerifikasi, setNotifVerifikasi] = useState(true)
-  const [notifLomba, setNotifLomba] = useState(true)
-  const [notifDeadline, setNotifDeadline] = useState(false)
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setLoadError("")
+    setAccount(null)
+    setSaved(false)
+    setPasswordSaved(false)
+    setProfileError("")
+    setPasswordError("")
+    setNama(""); setNim(""); setProdi(""); setAngkatan(""); setEmail(""); setPhone("")
+    setOldPassword(""); setNewPassword(""); setConfirmPassword("")
+    const id = currentUser?.id
+    if (!id) { setLoading(false); return }
+    getStudentAccount(id).then((value) => {
+      if (!active || activeId.current !== id) return
+      setAccount(value)
+      fillProfile(value)
+      setCurrentUser((previous) => previous?.id === value.id ? { ...previous, ...value } : previous)
+    }).catch((error) => {
+      if (active) setLoadError(error instanceof Error ? error.message : "Data akun gagal dimuat.")
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [currentUser?.id, reload, setCurrentUser])
+
+  const [savingPreference, setSavingPreference] = useState(false)
+  const [preferenceError, setPreferenceError] = useState("")
+  const [savingAvatar, setSavingAvatar] = useState(false)
+  const [avatarError, setAvatarError] = useState("")
+  const preferences = currentUser?.notifications
+
+  const changePreference = async (key: NotificationKey, enabled: boolean) => {
+    if (!account || !preferences || savingPreference) return
+    const id = account.id
+    setSavingPreference(true)
+    setPreferenceError("")
+    try {
+      await setStudentNotification(id, key, enabled)
+      setCurrentUser((user) => user?.id === id && user.notifications
+        ? { ...user, notifications: { ...user.notifications, [key]: enabled } }
+        : user)
+    } catch (error) {
+      setPreferenceError((error as Error).message)
+    } finally {
+      setSavingPreference(false)
+    }
+  }
+
+  const changeAvatar = async (file?: File) => {
+    if (!account || savingAvatar) return
+    const id = account.id
+    setSavingAvatar(true)
+    setAvatarError("")
+    try {
+      await saveStudentAvatar(id, file)
+      if (mounted.current && activeId.current === id) setAvatarUrl(file ? URL.createObjectURL(file) : "")
+    } catch (error) {
+      setAvatarError((error as Error).message)
+    } finally {
+      setSavingAvatar(false)
+    }
+  }
 
   // Password States
   const [oldPassword, setOldPassword] = useState("")
@@ -53,23 +111,50 @@ export const SettingsPage: React.FC = () => {
   const [showOldPass, setShowOldPass] = useState(false)
   const [showNewPass, setShowNewPass] = useState(false)
 
-  const handleProfileSubmit = (e: React.FormEvent) => {
+  const busy = loading || savingProfile || savingPassword || !account
+
+  const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+    if (busy || !account) return
+    const id = account.id
+    setSaved(false)
+    setProfileError("")
+    setSavingProfile(true)
+    try {
+      const updated = await saveStudentProfile(id, { name: nama, prodi, entryYear: Number(angkatan), phone })
+      if (!mounted.current || activeId.current !== id) return
+      setAccount(updated)
+      fillProfile(updated)
+      setCurrentUser((previous) => previous?.id === id ? { ...previous, ...updated } : previous)
+      setSaved(true)
+    } catch (error) {
+      if (mounted.current && activeId.current === id) setProfileError(error instanceof Error ? error.message : "Profil gagal disimpan.")
+    } finally {
+      if (mounted.current) setSavingProfile(false)
+    }
   }
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (newPassword !== confirmPassword) {
-      alert("Konfirmasi kata sandi baru tidak sesuai!")
-      return
+    if (busy || !account) return
+    const id = account.id
+    setPasswordSaved(false)
+    setPasswordError("")
+    setSavingPassword(true)
+    try {
+      await changeStudentPassword(id, oldPassword, newPassword, confirmPassword)
+      if (!mounted.current || activeId.current !== id) return
+      setPasswordSaved(true)
+      setOldPassword("")
+      setNewPassword("")
+      setConfirmPassword("")
+      setShowOldPass(false)
+      setShowNewPass(false)
+    } catch (error) {
+      if (mounted.current && activeId.current === id) setPasswordError(error instanceof Error ? error.message : "Kata sandi gagal diperbarui.")
+    } finally {
+      if (mounted.current) setSavingPassword(false)
     }
-    setPasswordSaved(true)
-    setOldPassword("")
-    setNewPassword("")
-    setConfirmPassword("")
-    setTimeout(() => setPasswordSaved(false), 3000)
   }
 
   return (
@@ -79,6 +164,12 @@ export const SettingsPage: React.FC = () => {
         title="Pengaturan Profil"
         description="Kelola informasi identitas mahasiswa, preferensi notifikasi, dan keamanan akun SIMPRES FMIPA."
       />
+
+      {loading && <p role="status">Memuat identitas akun...</p>}
+      {loadError && <div role="alert" className="form-message">
+        <span>{loadError}</span>{" "}
+        <button type="button" className="secondary" onClick={() => setReload((value) => value + 1)}>Coba lagi</button>
+      </div>}
 
       <div className="settings-grid-layout">
         {/* Kolom Kiri: Sidebar Navigasi & Kartu Ringkasan Mahasiswa */}
@@ -131,36 +222,38 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {saved && (
-                <div className="settings-save-banner">
+                <div className="settings-save-banner" role="status">
                   <Icon name="check" size={18} />
                   <span>Perubahan profil berhasil disimpan dengan sukses!</span>
                 </div>
               )}
 
+              {profileError && <p role="alert" className="form-message">{profileError}</p>}
+
               {/* Avatar Box */}
               <div className="settings-avatar-edit-box">
                 <div className="settings-avatar-edit-preview">
-                  {nama
+                  {avatarUrl ? <img src={avatarUrl} alt="Foto profil" className="settings-avatar-edit-image" /> : (                    nama
                     .split(" ")
                     .slice(0, 2)
                     .map((w) => w[0])
                     .join("")
-                    .toUpperCase() || "AP"}
+                    .toUpperCase() || "AP"
+                  )}
                 </div>
                 <div className="settings-avatar-edit-info">
                   <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="secondary"
-                      style={{ padding: "8px 14px", fontSize: "12.5px" }}
-                      onClick={() =>
-                        alert(
-                          "Pilih file foto profil baru (fitur simulasi foto profil).",
-                        )
-                      }
-                    >
-                      <Icon name="upload" size={15} /> Unggah Foto Baru
-                    </button>
+                    <label className="secondary cursor-pointer">
+                      <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp"
+                        disabled={busy || savingAvatar}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0]
+                          event.currentTarget.value = ""
+                          if (file) void changeAvatar(file)
+                        }}
+                      />
+                      <Icon name="upload" size={15} /> {savingAvatar ? "Menyimpan foto…" : "Unggah Foto Baru"}
+                    </label>
                     <button
                       type="button"
                       style={{
@@ -172,11 +265,13 @@ export const SettingsPage: React.FC = () => {
                         fontSize: "12.5px",
                         cursor: "pointer",
                       }}
-                      onClick={() => alert("Foto profil dikembalikan ke inisial.")}
+                      disabled={busy || savingAvatar || !avatarUrl}
+                      onClick={() => void changeAvatar()}
                     >
                       Reset Foto
                     </button>
                   </div>
+                  {avatarError && <p role="alert">{avatarError}</p>}
                   <small>
                     Gunakan foto formal atau semi-formal berlatar bersih. Format
                     PNG, JPG, atau WEBP (maks. 2 MB).
@@ -192,8 +287,11 @@ export const SettingsPage: React.FC = () => {
                     </span>
                     <input
                       required
+                      disabled={busy}
+                      maxLength={200}
+                      autoComplete="name"
                       value={nama}
-                      onChange={(e) => setNama(e.target.value)}
+                      onChange={(e) => { setNama(e.target.value); setSaved(false) }}
                       placeholder="Masukkan nama lengkap"
                     />
                   </label>
@@ -205,9 +303,11 @@ export const SettingsPage: React.FC = () => {
                     <input
                       required
                       value={nim}
-                      onChange={(e) => setNim(e.target.value)}
-                      placeholder="Contoh: 2308561001"
+                      readOnly
+                      aria-describedby="settings-nim-note"
+                      placeholder="NIM akun"
                     />
+                    <small id="settings-nim-note">NIM digunakan untuk login dan tidak diubah dari halaman ini.</small>
                   </label>
 
                   <div className="form-field-group">
@@ -215,9 +315,10 @@ export const SettingsPage: React.FC = () => {
                       Program Studi <span className="req-star">*</span>
                     </span>
                     <CustomDropdown
+                      disabled={busy}
                       options={PRODI_OPTIONS}
                       value={prodi}
-                      onChange={setProdi}
+                      onChange={(value) => { setProdi(value); setSaved(false) }}
                       placeholder="Pilih program studi"
                       required
                     />
@@ -229,23 +330,30 @@ export const SettingsPage: React.FC = () => {
                     </span>
                     <input
                       required
+                      disabled={busy}
+                      type="number"
+                      min={1900}
+                      max={2200}
+                      step={1}
                       value={angkatan}
-                      onChange={(e) => setAngkatan(e.target.value)}
+                      onChange={(e) => { setAngkatan(e.target.value); setSaved(false) }}
                       placeholder="Contoh: 2023"
                     />
                   </label>
 
                   <label>
                     <span className="form-label-title">
-                      Email Mahasiswa (SSO Unud) <span className="req-star">*</span>
+                      Email Akun <span className="req-star">*</span>
                     </span>
                     <input
                       required
                       type="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nama@student.unud.ac.id"
+                      readOnly
+                      aria-describedby="settings-email-note"
+                      placeholder="Email akun terdaftar"
                     />
+                    <small id="settings-email-note">Email terdaftar pada akun dan tidak diubah bersama profil.</small>
                   </label>
 
                   <label>
@@ -255,8 +363,11 @@ export const SettingsPage: React.FC = () => {
                     <input
                       required
                       type="tel"
+                      disabled={busy}
+                      maxLength={32}
+                      autoComplete="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => { setPhone(e.target.value); setSaved(false) }}
                       placeholder="Contoh: 081234567890"
                     />
                   </label>
@@ -275,19 +386,17 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     className="secondary"
+                    disabled={busy}
                     onClick={() => {
-                      setNama("")
-                      setNim("")
-                      setProdi("")
-                      setAngkatan("")
-                      setEmail("")
-                      setPhone("")
+                      if (account) fillProfile(account)
+                      setSaved(false)
+                      setProfileError("")
                     }}
                   >
                     Batal
                   </button>
-                  <button type="submit" className="primary">
-                    <Icon name="check" size={17} /> Simpan Perubahan Profil
+                  <button type="submit" className="primary" disabled={busy} aria-busy={savingProfile}>
+                    <Icon name="check" size={17} /> {savingProfile ? "Menyimpan profil..." : "Simpan Perubahan Profil"}
                   </button>
                 </div>
               </form>
@@ -307,20 +416,22 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
+              {preferenceError && <p role="alert">{preferenceError}</p>}
+              {savingPreference && <p role="status">Menyimpan preferensi…</p>}
               <div className="settings-toggle-list">
                 <div className="settings-toggle-row">
                   <div className="settings-toggle-text">
                     <b>Pemberitahuan Status Verifikasi Prestasi</b>
                     <span>
-                      Dapatkan email & notifikasi sistem saat berkas pengajuanmu
-                      disetujui, perlu revisi, atau ditolak.
+                      Lihat hasil verifikasi dan catatan admin melalui ikon lonceng.
                     </span>
                   </div>
                   <label className="settings-switch">
                     <input
                       type="checkbox"
-                      checked={notifVerifikasi}
-                      onChange={(e) => setNotifVerifikasi(e.target.checked)}
+                      disabled={busy || savingPreference || !preferences}
+                      checked={preferences?.notify_reviews ?? false}
+                      onChange={(e) => void changePreference("notify_reviews", e.target.checked)}
                     />
                     <span className="settings-slider" />
                   </label>
@@ -330,15 +441,15 @@ export const SettingsPage: React.FC = () => {
                   <div className="settings-toggle-text">
                     <b>Informasi Kompetisi & Lomba Baru FMIPA</b>
                     <span>
-                      Terima rekomendasi informasi lomba dan kompetisi terbaru
-                      sesuai minat program studi.
+                      Lihat lomba aktif yang diterbitkan dalam tujuh hari terakhir.
                     </span>
                   </div>
                   <label className="settings-switch">
                     <input
                       type="checkbox"
-                      checked={notifLomba}
-                      onChange={(e) => setNotifLomba(e.target.checked)}
+                      disabled={busy || savingPreference || !preferences}
+                      checked={preferences?.notify_competitions ?? false}
+                      onChange={(e) => void changePreference("notify_competitions", e.target.checked)}
                     />
                     <span className="settings-slider" />
                   </label>
@@ -348,15 +459,15 @@ export const SettingsPage: React.FC = () => {
                   <div className="settings-toggle-text">
                     <b>Pengingat Batas Akhir (Deadline) Lomba</b>
                     <span>
-                      Kirimkan peringatan 3 hari sebelum penutupan pendaftaran lomba
-                      yang telah kamu simpan.
+                      Lihat lomba aktif dengan batas pendaftaran dalam tiga hari ke depan.
                     </span>
                   </div>
                   <label className="settings-switch">
                     <input
                       type="checkbox"
-                      checked={notifDeadline}
-                      onChange={(e) => setNotifDeadline(e.target.checked)}
+                      disabled={busy || savingPreference || !preferences}
+                      checked={preferences?.notify_deadlines ?? false}
+                      onChange={(e) => void changePreference("notify_deadlines", e.target.checked)}
                     />
                     <span className="settings-slider" />
                   </label>
@@ -377,8 +488,7 @@ export const SettingsPage: React.FC = () => {
               >
                 <Icon name="bell" size={20} />
                 <span style={{ fontSize: "12.5px", color: "#1e40af" }}>
-                  Notifikasi email dikirimkan ke alamat resmi mahasiswa:{" "}
-                  <b>{email}</b>
+                  Pemberitahuan tersedia di ikon lonceng saat kamu masuk.
                 </span>
               </div>
             </div>
@@ -404,6 +514,8 @@ export const SettingsPage: React.FC = () => {
                 </div>
               )}
 
+              {passwordError && <p role="alert" className="form-message">{passwordError}</p>}
+
               <form onSubmit={handlePasswordSubmit}>
                 <div className="form-fields-grid">
                   <label className="col-span-2">
@@ -414,14 +526,17 @@ export const SettingsPage: React.FC = () => {
                       <input
                         required
                         type={showOldPass ? "text" : "password"}
+                        disabled={busy}
+                        autoComplete="current-password"
                         value={oldPassword}
-                        onChange={(e) => setOldPassword(e.target.value)}
+                        onChange={(e) => { setOldPassword(e.target.value); setPasswordSaved(false) }}
                         placeholder="Masukkan kata sandi saat ini"
                         className="password-input-field"
                       />
                       <button
                         type="button"
                         className="password-toggle-btn"
+                        aria-label={showOldPass ? "Sembunyikan kata sandi saat ini" : "Tampilkan kata sandi saat ini"}
                         onClick={() => setShowOldPass(!showOldPass)}
                         tabIndex={-1}
                       >
@@ -438,14 +553,18 @@ export const SettingsPage: React.FC = () => {
                       <input
                         required
                         type={showNewPass ? "text" : "password"}
+                        disabled={busy}
+                        minLength={8}
+                        autoComplete="new-password"
                         value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
+                        onChange={(e) => { setNewPassword(e.target.value); setPasswordSaved(false) }}
                         placeholder="Minimal 8 karakter"
                         className="password-input-field"
                       />
                       <button
                         type="button"
                         className="password-toggle-btn"
+                        aria-label={showNewPass ? "Sembunyikan kata sandi baru" : "Tampilkan kata sandi baru"}
                         onClick={() => setShowNewPass(!showNewPass)}
                         tabIndex={-1}
                       >
@@ -461,8 +580,11 @@ export const SettingsPage: React.FC = () => {
                     <input
                       required
                       type="password"
+                      disabled={busy}
+                      minLength={8}
+                      autoComplete="new-password"
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => { setConfirmPassword(e.target.value); setPasswordSaved(false) }}
                       placeholder="Ketik ulang kata sandi baru"
                     />
                   </label>
@@ -475,8 +597,8 @@ export const SettingsPage: React.FC = () => {
                     marginTop: "20px",
                   }}
                 >
-                  <button type="submit" className="primary">
-                    <Icon name="check" size={17} /> Perbarui Kata Sandi
+                  <button type="submit" className="primary" disabled={busy} aria-busy={savingPassword}>
+                    <Icon name="check" size={17} /> {savingPassword ? "Memperbarui kata sandi..." : "Perbarui Kata Sandi"}
                   </button>
                 </div>
               </form>
@@ -484,10 +606,10 @@ export const SettingsPage: React.FC = () => {
               {/* Sesi Login Aktif */}
               <div style={{ marginTop: "auto", paddingTop: "24px", borderTop: "1px solid #f1f5f9" }}>
                 <h4 style={{ fontSize: "14px", fontWeight: 700, color: "#0C1446", margin: "0 0 4px" }}>
-                  Sesi Login & Perangkat Terhubung
+                  Sesi Login Saat Ini
                 </h4>
                 <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 12px" }}>
-                  Perangkat yang saat ini sedang aktif mengakses akun SIMPRES FMIPA milikmu.
+                  Akun yang sedang digunakan untuk mengakses SIMPRES FMIPA.
                 </p>
 
                 <div className="settings-session-box">
@@ -496,7 +618,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                   <div className="settings-session-info">
                     <b>Peramban Web Aktif (Sesi Ini)</b>
-                    <span>Windows 11 • Google Chrome • Akses Terakhir: Beberapa detik lalu</span>
+                    <span>Sesi akun yang sedang digunakan pada aplikasi ini.</span>
                   </div>
                   <span
                     style={{
@@ -518,9 +640,9 @@ export const SettingsPage: React.FC = () => {
                     <Icon name="check" size={16} />
                   </div>
                   <div className="settings-security-note-text">
-                    <b>Keamanan Akun Terproteksi SSO FMIPA Unud</b>
+                    <b>Keamanan Akun SIMPRES</b>
                     <span>
-                      Akun SIMPRES terintegrasi dengan kredensial resmi Universitas Udayana.
+                      Perubahan kata sandi memerlukan kata sandi saat ini dan diproses melalui Supabase Auth.
                       Gunakan kata sandi unik dan perbarui secara berkala untuk menjaga keamanan data dan portofolio Anda.
                     </span>
                   </div>

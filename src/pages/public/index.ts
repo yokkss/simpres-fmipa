@@ -1,7 +1,4 @@
 export * from "./LandingPage"
-export * from "./LoginPage"
 export * from "./CompetitionsPage"
 export * from "./NewsPage"
-export * from "./AjukanLombaPage"
-export * from "./StatistikPage"
 export * from "./NotFoundPage"

@@ -3,3 +3,8 @@ node_modules
 .agents
 supabase
 
+.env*
+*.log
+dist
+output
+tmp

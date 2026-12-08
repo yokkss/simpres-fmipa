@@ -3,7 +3,6 @@ import React, {
   useContext,
   useState,
   useEffect,
-  useRef,
   ReactNode,
 } from "react"
 import {
@@ -15,16 +14,22 @@ import {
   AchievementCategory,
   CurrentUser,
 } from "../types"
-import { calculateSkpiPoints, inferSkpiResult } from "../services/skpiPoints"
+import { inferSkpiResult } from "../services/skpiPoints"
+import { mapAchievementReview } from "../services/achievementReviews"
+import { useAchievementReviews } from "../hooks/useAchievementReviews"
 import { supabase } from "../services/supabase"
-import { initialCompetitions, initialArticles } from "../services/mockData"
+import { submitAchievementFiles, validateEvidence } from "../services/achievementFiles"
+import { getStudentAvatar } from "../services/accountSettings"
+import { parseCompetitionDeadline } from "../services/competitionDates"
+import { publishedNewsCover, publishedNewsStudentPhoto } from "../services/newsCovers"
+import { posterPublicUrl } from "../services/competitionPosters"
+import { ACHIEVEMENT_TYPES, PARTICIPATION_TYPES } from "../types"
+import { normalizeGroupMembers } from "../services/achievementParticipants"
+import { isValidAcademicYear } from "../services/academicYear"
 
-// Start with a separate prototype namespace; leave the previous browser data intact.
-const REVIEWS_STORAGE_KEY = "simpres_reviews_empty_v1"
-const COMPETITIONS_STORAGE_KEY = "simpres_competitions_empty_v1"
-const ARTICLES_STORAGE_KEY = "simpres_articles_empty_v1"
-const COMP_SUBMISSIONS_STORAGE_KEY = "simpres_comp_submissions_empty_v1"
 const CURRENT_USER_STORAGE_KEY = "simpres_current_user_v1"
+
+export type PublicFeedStatus = "loading" | "ready" | "error"
 
 const loadFromStorage = <T,>(key: string, fallback: T): T => {
   try {
@@ -41,7 +46,11 @@ export interface AppContextType {
   setRole: React.Dispatch<React.SetStateAction<Role>>
   currentUser: CurrentUser | null
   setCurrentUser: React.Dispatch<React.SetStateAction<CurrentUser | null>>
+  avatarUrl: string
+  setAvatarUrl: React.Dispatch<React.SetStateAction<string>>
   loggedIn: boolean
+  /** True only for Super Admin. Staf (petugas) can do everything except statistics and analytics. */
+  isSuperAdmin: boolean
   mobileNav: boolean
   setMobileNav: React.Dispatch<React.SetStateAction<boolean>>
   loginOpen: boolean
@@ -53,9 +62,12 @@ export interface AppContextType {
   newSubmission: boolean
   setNewSubmission: React.Dispatch<React.SetStateAction<boolean>>
   competitionsList: CompetitionItem[]
+  competitionsStatus: PublicFeedStatus
   setCompetitionsList: React.Dispatch<React.SetStateAction<CompetitionItem[]>>
   articlesList: ArticleItem[]
+  articlesStatus: PublicFeedStatus
   setArticlesList: React.Dispatch<React.SetStateAction<ArticleItem[]>>
+  reviewsSyncError: string
   reviews: ReviewItem[]
   setReviews: React.Dispatch<React.SetStateAction<ReviewItem[]>>
   competitionSubmissions: CompetitionSubmissionItem[]
@@ -69,33 +81,35 @@ export interface AppContextType {
     category: AchievementCategory | string
     level: string
     organizer?: string
+    supervisorName?: string
+    achievementType: string
+    academicYear: string
+    assignmentLetterNumber?: string
+    assignmentLetterDate?: string
+    assignmentLetter?: File
+    participationType: string
+    groupMembers: string[]
     date?: string
     rank?: string
     skpiResult?: string
     location?: string
     description?: string
     quote?: string
-    photo?: string
-    document?: string
-    documentUrl?: string
-    filesCount?: number
-    studentName?: string
-    nim?: string
-    prodi?: string
-  }) => ReviewItem
+    certificates: File[]
+    photo?: File
+  }) => Promise<ReviewItem>
   updateReviewStatus: (
     id: number | string,
     status: ReviewItem["status"],
     notes?: string,
     skpiResult?: string,
-  ) => void
-  onAddCompetition: (item: CompetitionItem) => void
-  onPublishNews: (item: ArticleItem, reviewId: number | string) => boolean
-  addCompetitionSubmission: (
-    data: Omit<CompetitionSubmissionItem, "id" | "createdAt" | "status">,
-  ) => CompetitionSubmissionItem
-  approveCompetitionSubmission: (id: string) => void
-  rejectCompetitionSubmission: (id: string, reason: string) => void
+  ) => Promise<void>
+  onAddCompetition: (item: CompetitionItem) => Promise<void>
+  onPublishNews: (item: ArticleItem, reviewId: number | string, photoAttachmentId: string | null) => Promise<void>
+  onUpdateNewsPhoto: (achievementId: string, photoAttachmentId: string | null) => Promise<void>
+  approveCompetitionSubmission: (id: string, posterPath: string) => Promise<void>
+  setCompetitionPoster: (id: string, posterPath: string) => Promise<void>
+  rejectCompetitionSubmission: (id: string, reason: string) => Promise<void>
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
@@ -116,86 +130,31 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   const [loginRole, setLoginRole] = useState<"student" | "admin">("student")
   const [newSubmission, setNewSubmission] = useState(false)
 
-  const [competitionsList, setCompetitionsList] = useState<CompetitionItem[]>(
-    () => {
-      const stored = loadFromStorage<CompetitionItem[]>(COMPETITIONS_STORAGE_KEY, [])
-      return stored && stored.length > 0 ? stored : initialCompetitions
-    },
-  )
-  const [articlesList, setArticlesList] = useState<ArticleItem[]>(() => {
-    const stored = loadFromStorage<ArticleItem[]>(ARTICLES_STORAGE_KEY, [])
-    return stored && stored.length > 0 ? stored : initialArticles
-  })
-  const [reviews, setReviews] = useState<ReviewItem[]>(() => {
-    const raw = loadFromStorage<ReviewItem[]>(
-      REVIEWS_STORAGE_KEY,
-      [],
-    )
-    return raw.map((item) => {
-      const normalized = item.status === "Perlu Perbaikan"
-        ? {
-            ...item,
-            status: "Ditolak" as const,
-            reviewNotes:
-              item.reviewNotes ||
-              "Berkas sertifikat tidak memenuhi ketentuan verifikasi FMIPA.",
-          }
-        : item
-      if (normalized.status !== "Disetujui") return normalized
-      const result = normalized.skpiResult || inferSkpiResult(normalized.rank)
-      return { ...normalized, skpiResult: result || undefined, skpiPoints: calculateSkpiPoints(normalized.level, result) ?? undefined }
-    })
-  })
-  const publishedReviewIds = useRef(new Set<number | string>())
+  const [competitionsList, setCompetitionsList] = useState<CompetitionItem[]>([])
+  const [articlesList, setArticlesList] = useState<ArticleItem[]>([])
+  const [competitionsStatus, setCompetitionsStatus] = useState<PublicFeedStatus>(supabase ? "loading" : "error")
+  const [articlesStatus, setArticlesStatus] = useState<PublicFeedStatus>(supabase ? "loading" : "error")
+  const [authReady, setAuthReady] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState("")
+  const { reviews, setReviews, reviewsSyncError } = useAchievementReviews(currentUser, authReady)
   const [competitionSubmissions, setCompetitionSubmissions] = useState<
     CompetitionSubmissionItem[]
-  >(() =>
-    loadFromStorage(COMP_SUBMISSIONS_STORAGE_KEY, []),
-  )
+  >([])
 
   useEffect(() => {
-    try {
-      // Hilangkan payload base64 raksasa agar tidak menabrak batas kuota 5MB browser localStorage
-      const safeReviews = reviews.map((r) => ({
-        ...r,
-        documentUrl: r.documentUrl?.startsWith("data:") && r.documentUrl.length > 50000 ? undefined : r.documentUrl,
-        photo: r.photo?.startsWith("data:") && r.photo.length > 50000 ? undefined : r.photo,
-      }))
-      localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(safeReviews))
-    } catch (e) {
-      console.error("Gagal menyimpan reviews ke storage:", e)
-    }
-  }, [reviews])
+    const id = currentUser?.role === "student" ? currentUser.id : undefined
+    setAvatarUrl("")
+    if (!authReady || !id) return
+    let active = true
+    void getStudentAvatar(id).then((photo) => {
+      if (active && photo) setAvatarUrl(URL.createObjectURL(photo))
+    }).catch(() => {})
+    return () => { active = false }
+  }, [authReady, currentUser?.id, currentUser?.role])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        COMPETITIONS_STORAGE_KEY,
-        JSON.stringify(competitionsList),
-      )
-    } catch (e) {
-      console.error(e)
-    }
-  }, [competitionsList])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ARTICLES_STORAGE_KEY, JSON.stringify(articlesList))
-    } catch (e) {
-      console.error(e)
-    }
-  }, [articlesList])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        COMP_SUBMISSIONS_STORAGE_KEY,
-        JSON.stringify(competitionSubmissions),
-      )
-    } catch (e) {
-      console.error(e)
-    }
-  }, [competitionSubmissions])
+    return () => { if (avatarUrl) URL.revokeObjectURL(avatarUrl) }
+  }, [avatarUrl])
 
   useEffect(() => {
     try {
@@ -211,45 +170,61 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   useEffect(() => {
     if (!supabase) return
+    let active = true
+    let authVersion = 0
 
     const syncUserProfile = async (user: {
       id: string
       email?: string
       user_metadata?: Record<string, unknown>
     }) => {
+      const version = ++authVersion
       const meta = user.user_metadata || {}
       const userEmail = user.email || ""
-      const detectedRole: Role =
-        meta.role === "admin" || userEmail.toLowerCase().includes("admin")
-          ? "admin"
-          : "student"
+      let detectedRole: Role = "student"
+      let staffRole: CurrentUser["staffRole"]
 
       let name = (meta.full_name as string) || (meta.name as string) || (userEmail.split("@")[0] || "")
       let nim = (meta.nim as string) || (/^\d+$/.test(userEmail.split("@")[0]) ? userEmail.split("@")[0] : "")
       let prodi = (meta.prodi as string) || ""
       let entryYear = meta.entry_year ? Number(meta.entry_year) : undefined
+      let phone: string | undefined
+      let notifications: CurrentUser["notifications"]
 
       if (supabase) {
         try {
+          const { data: staff, error: staffError } = await supabase
+            .from("staff_roles")
+            .select("role, active")
+            .eq("user_id", user.id)
+            .maybeSingle()
+          // Both Super Admin ("admin") and Staf ("petugas") use the admin panel.
+          if (!staffError && staff?.active && (staff.role === "admin" || staff.role === "petugas")) {
+            detectedRole = "admin"
+            staffRole = staff.role
+          }
           const { data: prof } = await supabase
             .from("profiles")
-            .select("full_name")
+            .select("full_name,phone")
             .eq("user_id", user.id)
             .maybeSingle()
           if (prof?.full_name) {
             name = prof.full_name
           }
+          phone = prof?.phone || undefined
 
           if (detectedRole === "student") {
             const { data: std } = await supabase
               .from("student_profiles")
-              .select("nim, program_study, entry_year")
+              .select("nim, program_study, entry_year, notify_reviews, notify_competitions, notify_deadlines")
               .eq("user_id", user.id)
               .maybeSingle()
             if (std) {
               nim = std.nim
               prodi = std.program_study
               entryYear = std.entry_year
+              const { notify_reviews, notify_competitions, notify_deadlines } = std
+              notifications = { notify_reviews, notify_competitions, notify_deadlines }
             }
           }
         } catch (err) {
@@ -259,69 +234,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
       const resolvedUser: CurrentUser = {
         id: user.id,
-        name: name || (detectedRole === "admin" ? "Administrator FMIPA" : "Mahasiswa FMIPA"),
+        name: name || (staffRole === "admin" ? "Administrator FMIPA" : staffRole === "petugas" ? "Staf FMIPA" : "Mahasiswa FMIPA"),
         email: userEmail,
-        nim,
+        phone,
+        notifications,
+        nim: detectedRole === "admin" ? undefined : nim,
         prodi,
         entryYear,
         role: detectedRole,
+        staffRole,
       }
 
+      if (!active || version !== authVersion) return
       setCurrentUser(resolvedUser)
       setRole(detectedRole)
 
       if (detectedRole === "admin" && supabase) {
         try {
-          const db = supabase as any
-          const { data: verifs } = await db
-            .from("admin_achievement_verifications")
-            .select("*")
-            .order("created_at", { ascending: false })
-
-          if (verifs && verifs.length > 0) {
-            const mapped: ReviewItem[] = verifs.map((v: any) => ({
-              id: v.id,
-              dbId: v.id,
-              student: v.student_name || "Mahasiswa FMIPA",
-              nim: v.student_nim || "—",
-              prodi: v.student_prodi || "—",
-              title: v.title,
-              event: v.event_name || v.title,
-              category: v.category,
-              level: v.level,
-              date: v.achievement_date || "Hari ini",
-              document: v.document_name || "sertifikat.pdf",
-              documentUrl: v.document_url || undefined,
-              photo: v.photo_url || undefined,
-              description: v.description || "",
-              quote: v.quote || "",
-              organizer: v.organizer || "Universitas Udayana",
-              rank: v.rank_description || "Penerima Penghargaan",
-              skpiResult: v.result_category || undefined,
-              skpiPoints: v.skpi_points || undefined,
-              location: v.location || "Kampus Sudirman",
-              status: v.status === "approved"
-                ? "Disetujui"
-                : v.status === "rejected" || v.status === "revision_requested"
-                  ? "Ditolak"
-                  : "Menunggu",
-              createdAt: v.created_at,
-            }))
-            setReviews(mapped)
-          }
-
-          // Sinkronkan antrean pengajuan informasi lomba dari Supabase
-          const { data: compSubs } = await db
+          const { data: compSubs } = await supabase
             .from("competition_submissions")
-            .select("*")
+            .select("*, competition_submission_reviews(decision, notes, created_at)")
             .order("created_at", { ascending: false })
 
-          if (compSubs && compSubs.length > 0) {
-            const mappedSubs: CompetitionSubmissionItem[] = compSubs.map((s: any) => ({
+          if (active && version === authVersion && compSubs) {
+            const mappedSubs: CompetitionSubmissionItem[] = compSubs.map((s) => ({
               id: s.id,
               submitterName: s.submitter_name,
               submitterEmail: s.submitter_email,
-              submitterOrigin: s.submitter_origin,
+              submitterOrigin: s.submitter_origin as CompetitionSubmissionItem["submitterOrigin"],
               institutionName: s.institution_name || undefined,
               title: s.title,
               description: s.description,
@@ -335,6 +275,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
                 : "Batas waktu segera",
               officialLink: s.official_link,
               requirements: s.requirements || undefined,
+              posterPath: s.poster_path || undefined,
+              rejectionReason: s.competition_submission_reviews.find((review) => review.decision === "rejected")?.notes ?? undefined,
               createdAt: s.created_at,
               status: s.status === "approved" ? "approved" : s.status === "rejected" ? "rejected" : "pending",
             }))
@@ -343,83 +285,55 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         } catch (err) {
           console.error("Gagal mengambil data antrean admin:", err)
         }
-      } else if (detectedRole === "student" && supabase) {
-        try {
-          const db = supabase as any
-          const { data: myAch } = await db
-            .from("achievements")
-            .select("*")
-            .eq("student_id", user.id)
-            .order("created_at", { ascending: false })
-
-          if (myAch && myAch.length > 0) {
-            const mapped: ReviewItem[] = myAch.map((v: any) => ({
-              id: v.id,
-              dbId: v.id,
-              student: name || "Mahasiswa FMIPA",
-              nim: nim || "—",
-              prodi: prodi || "—",
-              title: v.title,
-              event: v.event_name || v.title,
-              category: v.category,
-              level: v.level,
-              date: v.achievement_date || "Hari ini",
-              document: v.document_name || "sertifikat.pdf",
-              documentUrl: v.document_url || undefined,
-              photo: v.photo_url || undefined,
-              description: v.description || "",
-              quote: v.quote || "",
-              organizer: v.organizer || "Universitas Udayana",
-              rank: v.rank_description || "Penerima Penghargaan",
-              skpiResult: v.result_category || undefined,
-              skpiPoints: v.skpi_points || undefined,
-              location: v.location || "Kampus Sudirman",
-              status: v.status === "approved"
-                ? "Disetujui"
-                : v.status === "rejected" || v.status === "revision_requested"
-                  ? "Ditolak"
-                  : "Menunggu",
-              createdAt: v.created_at,
-            }))
-            setReviews((prev) => {
-              const ids = new Set(mapped.map((m) => m.id))
-              return [...mapped, ...prev.filter((p) => !ids.has(p.id))]
-            })
-          }
-        } catch (err) {
-          console.error("Gagal mengambil data prestasi mahasiswa:", err)
-        }
       }
+      if (active && version === authVersion) setAuthReady(true)
     }
 
     // Sinkronkan status Auth Supabase saat inisialisasi
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        syncUserProfile(session.user)
+      if (active && session?.user) {
+        void syncUserProfile(session.user)
+      } else if (active) {
+        setCurrentUser(null)
+        setRole(null)
+        setAuthReady(true)
       }
     })
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
       if (session?.user) {
-        syncUserProfile(session.user)
+        void syncUserProfile(session.user)
       } else {
+        authVersion++
+        setAuthReady(true)
+        setReviews([])
+        setCompetitionSubmissions([])
+        setNewSubmission(false)
         setCurrentUser(null)
         setRole(null)
       }
     })
 
+    const publicFeedRequest = new AbortController()
+    const publicFeedTimeout = window.setTimeout(() => publicFeedRequest.abort(), 15000)
+
     // Ambil data kompetisi publik dari Supabase jika tersedia
-    supabase
+    void Promise.resolve(supabase
       .from("published_competitions")
       .select("*")
+      .abortSignal(publicFeedRequest.signal))
       .then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
+        if (!active) return
+        if (error || !data) {
+          setCompetitionsStatus("error")
+        } else {
           const mapped: CompetitionItem[] = data.map((c) => ({
             id: c.id ?? undefined,
             title: c.title || "Kompetisi Mahasiswa",
-            category: c.category || "Umum",
+            category: c.category === "Non-akademik" ? "Non Akademik" : c.category || "Umum",
             deadline: c.deadline_at
               ? new Date(c.deadline_at).toLocaleDateString("id-ID", {
                   day: "numeric",
@@ -428,28 +342,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
                 })
               : "Batas waktu segera",
             deadlineAt: c.deadline_at || undefined,
+            publishedAt: c.published_at || undefined,
             organizer: c.organizer || "Universitas Udayana",
             description: c.description || undefined,
             link: c.official_link || undefined,
+            posterPath: c.poster_path || undefined,
+            posterUrl: posterPublicUrl(c.poster_path),
           }))
-          setCompetitionsList((prev) => {
-            const mappedTitles = new Set(
-              mapped.map((m) => m.title.trim().toLowerCase()),
-            )
-            const remaining = prev.filter(
-              (p) => !mappedTitles.has(p.title.trim().toLowerCase()),
-            )
-            return [...mapped, ...remaining]
-          })
+          setCompetitionsList(mapped)
+          setCompetitionsStatus("ready")
         }
       })
+      .catch(() => { if (active) setCompetitionsStatus("error") })
 
     // Ambil data warta berita prestasi dari Supabase jika tersedia
-    supabase
+    void Promise.resolve(supabase
       .from("published_news")
       .select("*")
+      .abortSignal(publicFeedRequest.signal))
       .then(({ data, error }) => {
-        if (!error && data && data.length > 0) {
+        if (!active) return
+        if (error || !data) {
+          setArticlesStatus("error")
+        } else {
           const mapped: ArticleItem[] = data.map((n) => ({
             id: n.id ?? undefined,
             title: n.title || "Berita Prestasi",
@@ -462,34 +377,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
               : "Hari ini",
             category: n.category || "Umum",
             student: n.public_student_name || "Mahasiswa FMIPA",
-            program: n.public_program_study || "",
+            program: (n.public_program_study || "") + (n.public_entry_year ? ` • Angkatan ${n.public_entry_year}` : ""),
             award: n.award || "",
             event: n.event_name || "",
             level: n.level || "",
-            image:
-              "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
-            credit: n.photo_credit || undefined,
+            ...publishedNewsCover(n.id, n.photo_available, n.photo_credit),
+            studentPhoto: publishedNewsStudentPhoto(n.id, n.student_photo_available),
             description: n.body || "",
             quote: n.quote || undefined,
           }))
-          setArticlesList((prev) => {
-            const mappedTitles = new Set(
-              mapped.map((m) => m.title.trim().toLowerCase()),
-            )
-            const remaining = prev.filter(
-              (p) => !mappedTitles.has(p.title.trim().toLowerCase()),
-            )
-            return [...mapped, ...remaining]
-          })
+          setArticlesList(mapped)
+          setArticlesStatus("ready")
         }
       })
+      .catch(() => { if (active) setArticlesStatus("error") })
 
     return () => {
+      active = false
+      window.clearTimeout(publicFeedTimeout)
+      publicFeedRequest.abort()
+      authVersion++
       subscription.unsubscribe()
     }
   }, [])
 
   const loggedIn = role !== null
+  const isSuperAdmin = role === "admin" && currentUser?.staffRole === "admin"
 
   const logout = () => {
     try {
@@ -502,514 +415,204 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     }
     setCurrentUser(null)
     setRole(null)
+    setReviews([])
+    setCompetitionSubmissions([])
+    setNewSubmission(false)
   }
 
-  const handleNewSubmission = (data: {
+  const handleNewSubmission = async (data: {
     title: string
     event?: string
     category: AchievementCategory | string
     level: string
     organizer?: string
+    supervisorName?: string
+    achievementType: string
+    academicYear: string
+    assignmentLetterNumber?: string
+    assignmentLetterDate?: string
+    assignmentLetter?: File
+    participationType: string
+    groupMembers: string[]
     date?: string
     rank?: string
     skpiResult?: string
     location?: string
     description?: string
     quote?: string
-    photo?: string
-    document?: string
-    documentUrl?: string
-    filesCount?: number
-    studentName?: string
-    nim?: string
-    prodi?: string
-  }): ReviewItem => {
-    setNewSubmission(true)
-    const newItem: ReviewItem = {
-      id: Date.now(),
-      student: data.studentName || currentUser?.name || "Mahasiswa FMIPA",
-      nim: data.nim || currentUser?.nim || "—",
-      prodi: data.prodi || currentUser?.prodi || "—",
-      title: data.title,
-      event: data.event || data.title,
-      category: data.category,
-      level: data.level,
-      date: data.date || "Hari ini",
-      document: data.document || "sertifikat-prestasi.pdf",
-      documentUrl: data.documentUrl,
-      photo:
-        data.photo ||
-        "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
-      description:
-        data.description ||
-        "Pencapaian membanggakan mahasiswa Fakultas MIPA Universitas Udayana.",
-      quote: data.quote || "",
-      organizer: data.organizer || "Universitas Udayana",
-      rank: data.rank || "Penerima Penghargaan",
-      skpiResult: data.skpiResult,
-      location: data.location || "Kampus Sudirman / Online",
-      status: "Menunggu",
-      filesCount: data.filesCount ?? 1,
-      createdAt: new Date().toISOString(),
+    certificates: File[]
+    photo?: File
+  }): Promise<ReviewItem> => {
+    if (!supabase || !currentUser?.id || currentUser.role !== "student") {
+      throw new Error("Silakan masuk sebagai mahasiswa sebelum mengirim pengajuan.")
     }
-    setReviews((prev) => [newItem, ...prev])
-
-    // Sinkronkan ke database Supabase secara real-time
-    if (supabase && currentUser?.id) {
-      const validCategories = [
-        "Akademik dan Ilmiah",
-        "Olahraga",
-        "Seni dan Budaya",
-        "Teknologi dan Inovasi",
-        "Kewirausahaan",
-        "Pengabdian dan Sosial",
-      ]
-      const validLevels = [
-        "Universitas",
-        "Regional",
-        "Nasional",
-        "Internasional",
-      ]
-      const validResults = [
-        "Juara 1",
-        "Juara 2",
-        "Juara 3",
-        "Finalis/Harapan",
-        "Peserta",
-      ]
-
-      const safeCategory = validCategories.includes(data.category)
-        ? data.category
-        : "Akademik dan Ilmiah"
-      const safeLevel = validLevels.includes(data.level)
-        ? data.level
-        : "Universitas"
-      const safeResult = validResults.includes(data.skpiResult || "")
-        ? data.skpiResult!
-        : "Peserta"
-
-      let safeDate = new Date().toISOString().split("T")[0]
-      if (data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
-        safeDate = data.date
+    if (!data.date || !/^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+      throw new Error("Tanggal prestasi tidak valid.")
+    }
+    if (!data.certificates.length || data.certificates.length > 10) throw new Error("Sertakan 1 sampai 10 berkas sertifikat.")
+    for (const file of data.certificates) validateEvidence(file, "certificate")
+    if (data.photo) validateEvidence(data.photo, "photo")
+    const supervisorName = data.supervisorName?.trim() || null
+    if (supervisorName && supervisorName.length > 200) throw new Error("Nama dosen pembimbing maksimal 200 karakter.")
+    const academicYear = data.academicYear.trim()
+    if (!ACHIEVEMENT_TYPES.includes(data.achievementType)) throw new Error("Pilih tipe prestasi yang tersedia.")
+    if (!isValidAcademicYear(academicYear)) throw new Error("Tahun ajaran harus berurutan, misalnya 2026/2027.")
+    const isPddikti = data.achievementType === "Prestasi PDDIKTI"
+    const letterNumber = isPddikti ? data.assignmentLetterNumber?.trim() || null : null
+    const letterDate = isPddikti ? data.assignmentLetterDate || null : null
+    const assignmentLetter = isPddikti ? data.assignmentLetter : undefined
+    if (isPddikti) {
+      if (!letterNumber || letterNumber.length > 200 || !letterDate || !/^\d{4}-\d{2}-\d{2}$/.test(letterDate) || !assignmentLetter) {
+        throw new Error("Lengkapi nomor, tanggal, dan file surat tugas / SK untuk Prestasi PDDIKTI.")
       }
-
-      const db = supabase as any
-      db
-        .from("achievements")
-        .insert({
-          student_id: currentUser.id,
-          title: data.title,
-          event_name: data.event || data.title,
-          category: safeCategory,
-          level: safeLevel,
-          organizer: data.organizer || "Universitas Udayana",
-          achievement_date: safeDate,
-          location: data.location || "Kampus Sudirman / Online",
-          rank_description: data.rank || "Penerima Penghargaan",
-          result_category: safeResult,
-          description:
-            data.description ||
-            "Pencapaian membanggakan mahasiswa Fakultas MIPA Universitas Udayana.",
-          quote: data.quote || null,
-          status: "submitted",
-          submitted_at: new Date().toISOString(),
-          document_name: data.document || "sertifikat.pdf",
-          document_url: data.documentUrl || null,
-          photo_url: data.photo || null,
-        })
-        .select()
-        .single()
-        .then(({ data: inserted, error }: any) => {
-          if (error) {
-            console.error("Gagal menyimpan prestasi ke Supabase:", error.message)
-          } else if (inserted) {
-            console.log("Prestasi berhasil dikirim ke Supabase:", inserted.id)
-            setReviews((prev) =>
-              prev.map((r) =>
-                r.id === newItem.id
-                  ? { ...r, id: inserted.id, dbId: inserted.id }
-                  : r,
-              ),
-            )
-          }
-        })
+      validateEvidence(assignmentLetter, "assignment_letter")
     }
-
-    return newItem
+    if (!PARTICIPATION_TYPES.includes(data.participationType)) throw new Error("Pilih kepesertaan Individu atau Kelompok.")
+    const groupMembers = data.participationType === "Kelompok"
+      ? normalizeGroupMembers(data.groupMembers, currentUser.name) : []
+    const { data: inserted, error } = await supabase.from("achievements").insert({
+      student_id: currentUser.id, title: data.title, event_name: data.event || data.title,
+      category: data.category, level: data.level,
+      organizer: data.organizer || "Universitas Udayana", achievement_date: data.date,
+      supervisor_name: supervisorName,
+      achievement_type: data.achievementType, academic_year: academicYear,
+      assignment_letter_number: letterNumber, assignment_letter_date: letterDate,
+      participation_type: data.participationType, group_members: groupMembers,
+      location: data.location || "Kampus Sudirman / Online",
+      rank_description: data.rank || "Penerima Penghargaan", result_category: data.skpiResult || "",
+      description: data.description || "", quote: data.quote || null,
+      status: "draft",
+    }).select().single()
+    if (error || !inserted) throw new Error("Pengajuan belum tersimpan. Periksa koneksi dan isian, lalu coba lagi.")
+    await submitAchievementFiles(inserted, data.certificates, data.photo, assignmentLetter)
+    const item = mapAchievementReview({ ...inserted, status: "submitted", document_name: data.certificates[0].name }, currentUser)
+    setReviews((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)])
+    setNewSubmission(true)
+    return item
   }
 
-  const updateReviewStatus = (
+  const updateReviewStatus = async (
     id: number | string,
     status: ReviewItem["status"],
     notes?: string,
     skpiResult?: string,
-  ) => {
-    setReviews((current) =>
-      current.map((item) => {
-        if (item.id !== id) return item
-        const updated: ReviewItem = { ...item, status }
-        if (notes !== undefined) {
-          updated.reviewNotes = notes
-        }
-        if (status === "Disetujui") {
-          const result = skpiResult || item.skpiResult || inferSkpiResult(item.rank)
-          updated.skpiResult = result || undefined
-          updated.skpiPoints = calculateSkpiPoints(item.level, result) ?? undefined
-        }
-        return updated
-      }),
-    )
-
-    if (supabase) {
-      const db = supabase as any
-      const item = reviews.find((r) => r.id === id)
-      const targetId = item?.dbId || id
-
-      if (typeof targetId === "string" && targetId.includes("-")) {
-        const dbStatus =
-          status === "Disetujui"
-            ? "approved"
-            : status === "Ditolak"
-              ? "rejected"
-              : "submitted"
-
-        const updatePayload: Record<string, unknown> = {
-          status: dbStatus,
-          updated_at: new Date().toISOString(),
-        }
-
-        if (status === "Disetujui") {
-          const res = skpiResult || item?.skpiResult || inferSkpiResult(item?.rank)
-          const pts = calculateSkpiPoints(item?.level || "Universitas", res)
-          if (pts !== null) {
-            updatePayload.skpi_points = pts
-            updatePayload.skpi_rule_version = "v1"
-          }
-        }
-
-        db
-          .from("achievements")
-          .update(updatePayload)
-          .eq("id", targetId)
-          .then(({ error }: any) => {
-            if (error) {
-              console.error("Gagal sinkronisasi update prestasi ke Supabase:", error.message)
-            }
-          })
-      }
+  ): Promise<void> => {
+    if (!supabase || currentUser?.role !== "admin") throw new Error("Akses admin diperlukan.")
+    const item = reviews.find((r) => r.id === id)
+    const targetId = item?.dbId || id
+    if (typeof targetId !== "string" || !targetId.includes("-") || !item) {
+      throw new Error("Pengajuan tidak ditemukan di database. Muat ulang halaman.")
     }
-  }
-
-  const onAddCompetition = (item: CompetitionItem) => {
-    setCompetitionsList((prev) => [item, ...prev])
-
-    if (supabase) {
-      const db = supabase as any
-      let deadlineIso = new Date().toISOString()
-      try {
-        if (item.deadlineAt) {
-          deadlineIso = new Date(item.deadlineAt).toISOString()
-        } else if (item.deadline) {
-          const parsed = new Date(item.deadline)
-          if (!isNaN(parsed.getTime())) deadlineIso = parsed.toISOString()
-        }
-      } catch {}
-
-      const safeCategory =
-        item.category && item.category.toLowerCase().includes("non")
-          ? "Non-akademik"
-          : "Akademik"
-
-      let safeLink = (item.link || "").trim()
-      if (safeLink && !/^https?:\/\//i.test(safeLink)) {
-        safeLink = `https://${safeLink}`
-      }
-
-      db.from("competitions")
-        .insert({
-          title: item.title,
-          category: safeCategory,
-          organizer: item.organizer || "Universitas Udayana",
-          description:
-            item.description ||
-            "Informasi lomba resmi mahasiswa FMIPA Universitas Udayana.",
-          official_link: safeLink || null,
-          deadline_at: deadlineIso,
-          status: "published",
-          published_at: new Date().toISOString(),
-          published_until: deadlineIso,
-          created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
-        })
-        .then(({ error }: any) => {
-          if (error) {
-            console.error("Gagal sinkronisasi lomba ke Supabase:", error.message)
-          } else {
-            console.log("Lomba berhasil dipublikasikan ke Supabase secara global.")
-          }
-        })
-    }
-  }
-
-  const onPublishNews = (newArticle: ArticleItem, reviewId: number | string): boolean => {
-    const review = reviews.find((item) => item.id === reviewId)
-    if (!review || review.status !== "Disetujui" || review.publishedAsNews ||
-        articlesList.some((article) => article.reviewId === reviewId) ||
-        publishedReviewIds.current.has(reviewId)) return false
-    publishedReviewIds.current.add(reviewId)
-    setArticlesList((prev) => [{ ...newArticle, reviewId }, ...prev])
-    setReviews((current) =>
-      current.map((item) =>
-        item.id === reviewId ? { ...item, publishedAsNews: true } : item,
-      ),
-    )
-
-    if (supabase) {
-      const db = supabase as any
-      const targetAchievementId =
-        typeof review.id === "string" && review.id.includes("-")
-          ? review.id
-          : review.dbId && typeof review.dbId === "string" && review.dbId.includes("-")
-            ? review.dbId
-            : null
-
-      if (targetAchievementId) {
-        db.from("news_articles")
-          .insert({
-            achievement_id: targetAchievementId,
-            title: newArticle.title,
-            category: newArticle.category || "Umum",
-            body: newArticle.description,
-            quote: newArticle.quote || review.quote || null,
-            public_student_name: newArticle.student || review.student,
-            public_program_study: review.prodi || "FMIPA",
-            award: newArticle.award || review.title,
-            event_name: newArticle.event || review.event || review.title,
-            level: newArticle.level || review.level,
-            status: "published",
-            published_at: new Date().toISOString(),
-            published_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
-            created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
-          })
-          .then(({ error }: any) => {
-            if (error) {
-              console.error("Gagal sinkronisasi warta berita ke Supabase:", error.message)
-            } else {
-              console.log("Berita prestasi berhasil dipublikasikan ke Supabase secara global.")
-            }
-          })
-      }
-    }
-
-    return true
-  }
-
-  const addCompetitionSubmission = (
-    data: Omit<CompetitionSubmissionItem, "id" | "createdAt" | "status">,
-  ): CompetitionSubmissionItem => {
-    const newItem: CompetitionSubmissionItem = {
-      ...data,
-      id: `SUBM-${Date.now().toString().slice(-6)}`,
-      createdAt: new Date().toISOString(),
-      status: "pending",
-    }
-    setCompetitionSubmissions((prev) => [newItem, ...prev])
-
-    if (supabase) {
-      const db = supabase as any
-      let safeDeadline = new Date().toISOString()
-      try {
-        if (data.deadline) {
-          const parsed = new Date(data.deadline)
-          if (!isNaN(parsed.getTime())) safeDeadline = parsed.toISOString()
-        }
-      } catch {}
-
-      const safeCategory =
-        data.category && data.category.toLowerCase().includes("non")
-          ? "Non-akademik"
-          : "Akademik"
-
-      const safeOrigin = [
-        "Mahasiswa Unud",
-        "Organisasi Kampus",
-        "Penyelenggara Eksternal",
-        "Umum",
-      ].includes(data.submitterOrigin)
-        ? data.submitterOrigin
-        : "Umum"
-
-      let safeLink = (data.officialLink || "").trim()
-      if (!/^https?:\/\//i.test(safeLink)) {
-        safeLink = `https://${safeLink || "unud.ac.id"}`
-      }
-
-      db.from("competition_submissions")
-        .insert({
-          submitter_name: data.submitterName,
-          submitter_email: data.submitterEmail,
-          submitter_origin: safeOrigin,
-          institution_name: data.institutionName || null,
-          title: data.title,
-          description: data.description,
-          category: safeCategory,
-          deadline_at: safeDeadline,
-          official_link: safeLink,
-          requirements: data.requirements || null,
-          status: "submitted",
-          email_verified_at: new Date().toISOString(),
-        })
-        .then(({ error }: any) => {
-          if (error) {
-            console.error("Gagal menyimpan pengajuan lomba ke Supabase:", error.message)
-          } else {
-            console.log("Pengajuan informasi lomba berhasil terkirim ke antrean admin.")
-          }
-        })
-    }
-
-    return newItem
-  }
-
-  const approveCompetitionSubmission = (id: string) => {
-    const target = competitionSubmissions.find((s) => s.id === id)
-    if (!target) return
-
-    setCompetitionSubmissions((prev) =>
-      prev.map((sub) =>
-        sub.id === id
-          ? {
-              ...sub,
-              status: "approved",
-              reviewedAt: new Date().toISOString(),
-            }
-          : sub,
-      ),
-    )
-
-    if (supabase && id.includes("-")) {
-      const db = supabase as any
-      db.from("competition_submissions")
-        .update({ status: "approved" })
-        .eq("id", id)
-        .then(({ error }: any) => {
-          if (error) {
-            console.error(
-              "Gagal memperbarui status persetujuan lomba di Supabase:",
-              error.message,
-            )
-          }
-        })
-
-      let deadlineIso = new Date().toISOString()
-      try {
-        if (target.deadline) {
-          const parsed = new Date(target.deadline)
-          if (!isNaN(parsed.getTime())) deadlineIso = parsed.toISOString()
-        }
-      } catch {}
-
-      const safeCategory =
-        target.category && target.category.toLowerCase().includes("non")
-          ? "Non-akademik"
-          : "Akademik"
-
-      let safeLink = (target.officialLink || "").trim()
-      if (safeLink && !/^https?:\/\//i.test(safeLink)) {
-        safeLink = `https://${safeLink}`
-      }
-
-      db.from("competitions")
-        .insert({
-          submission_id: target.id,
-          title: target.title,
-          category: safeCategory,
-          organizer: target.institutionName || target.submitterName,
-          description: target.description || "Informasi lomba mahasiswa FMIPA.",
-          official_link: safeLink || null,
-          deadline_at: deadlineIso,
-          status: "published",
-          published_at: new Date().toISOString(),
-          published_until: deadlineIso,
-          created_by: currentUser?.id || "74db2c27-4405-473d-b045-d967c7f8a993",
-        })
-        .then(({ error }: any) => {
-          if (error) {
-            console.error(
-              "Gagal mempublikasikan lomba ke tabel competitions Supabase:",
-              error.message,
-            )
-          } else {
-            console.log(
-              "Lomba dari submission berhasil dipublikasikan ke Supabase secara global.",
-            )
-          }
-        })
-    }
-
-    // Publikasikan otomatis ke competitionsList jika belum ada
-    setCompetitionsList((prev) => {
-      const alreadyExists = prev.some(
-        (c) =>
-          c.title.trim().toLowerCase() === target.title.trim().toLowerCase(),
-      )
-      if (alreadyExists) return prev
-
-      let formattedDeadline = target.deadline
-      try {
-        const d = new Date(target.deadline)
-        if (!isNaN(d.getTime())) {
-          formattedDeadline = d.toLocaleDateString("id-ID", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })
-        }
-      } catch {
-        formattedDeadline = target.deadline
-      }
-
-      const colors = ["blue", "softblue", "gold", "purple"]
-      const randomColor = colors[Math.floor(Math.random() * colors.length)]
-
-      const newComp: CompetitionItem = {
-        title: target.title,
-        category: target.category,
-        deadline: formattedDeadline,
-        deadlineAt: target.deadline,
-        organizer: target.institutionName || target.submitterName,
-        color: randomColor,
-        description: target.description,
-        link: target.officialLink,
-      }
-      return [newComp, ...prev]
+    if (status !== "Disetujui" && status !== "Ditolak") throw new Error("Keputusan tidak valid.")
+    const { error } = await supabase.rpc("review_achievement", {
+      p_id: targetId,
+      p_decision: status === "Disetujui" ? (item.status === "Disetujui" ? "adjust_skpi" : "approved") : "rejected",
+      p_notes: notes ?? item.reviewNotes,
+      p_result: skpiResult || item.skpiResult || inferSkpiResult(item.rank) || undefined,
     })
+    if (error) throw new Error(error.message || "Keputusan belum tersimpan. Coba lagi.")
+    const { data: saved, error: readError } = await supabase.from("achievements")
+      .select("*").eq("id", targetId).single()
+    if (readError || !saved) throw new Error("Keputusan tersimpan, tetapi status belum dapat dimuat. Muat ulang halaman.")
+    const updated = mapAchievementReview(saved, currentUser, notes ?? item.reviewNotes, item.publishedAsNews)
+    setReviews((prev) => prev.map((entry) => entry.id === id ? {
+      ...updated, student: item.student, nim: item.nim, prodi: item.prodi,
+    } : entry))
   }
 
-  const rejectCompetitionSubmission = (id: string, reason: string) => {
-    setCompetitionSubmissions((prev) =>
-      prev.map((sub) =>
-        sub.id === id
-          ? {
-              ...sub,
-              status: "rejected",
-              rejectionReason: reason,
-              reviewedAt: new Date().toISOString(),
-            }
-          : sub,
-      ),
-    )
-
-    if (supabase && id.includes("-")) {
-      const db = supabase as any
-      db.from("competition_submissions")
-        .update({ status: "rejected" })
-        .eq("id", id)
-        .then(({ error }: any) => {
-          if (error) {
-            console.error("Gagal memperbarui status penolakan lomba di Supabase:", error.message)
-          }
-        })
+  const addPublishedCompetition = async (id: string) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const { data, error } = await supabase.from("published_competitions").select("*").eq("id", id).single()
+    if (error || !data) throw new Error("Lomba diterbitkan, tetapi daftar publik belum dapat dimuat. Silakan muat ulang halaman.")
+    const item: CompetitionItem = {
+      id: data.id ?? undefined, title: data.title || "Kompetisi Mahasiswa", category: data.category === "Non-akademik" ? "Non Akademik" : data.category || "Akademik",
+      organizer: data.organizer || "", deadline: data.deadline_at ? new Date(data.deadline_at).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Makassar" }) : "",
+      deadlineAt: data.deadline_at || undefined, publishedAt: data.published_at || undefined, description: data.description || undefined, link: data.official_link || undefined,
+      posterPath: data.poster_path || undefined, posterUrl: posterPublicUrl(data.poster_path),
     }
+    setCompetitionsList((prev) => [item, ...prev.filter((entry) => entry.id !== id)])
+  }
+
+  const onAddCompetition = async (item: CompetitionItem) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const timestamp = parseCompetitionDeadline(item.deadlineAt || item.deadline)
+    if (timestamp === null) throw new Error("Format tenggat tidak valid. Gunakan contoh 28 Oktober 2026.")
+    const parsed = new Date(timestamp)
+    const day = [parsed.getFullYear(), String(parsed.getMonth() + 1).padStart(2, "0"), String(parsed.getDate()).padStart(2, "0")].join("-")
+    const deadline = new Date(day + "T23:59:59+08:00")
+    if (deadline.getTime() <= Date.now()) throw new Error("Tenggat lomba harus berada di masa depan.")
+    if (!["Akademik", "Non Akademik", "Non-akademik"].includes(item.category)) throw new Error("Pilih kategori lomba yang tersedia.")
+    if (!item.posterPath) throw new Error("Poster lomba wajib diunggah.")
+    const { data, error } = await supabase.rpc("admin_create_published_competition", {
+      p_title: item.title.trim(), p_category: item.category === "Akademik" ? "Akademik" : "Non-akademik",
+      p_organizer: item.organizer.trim(), p_description: (item.description || "").trim(),
+      p_deadline_at: deadline.toISOString(), p_official_link: item.link?.trim() || null,
+      p_poster_path: item.posterPath,
+    })
+    if (error || !data) throw new Error(error?.message || "Lomba gagal dipublikasikan.")
+    await addPublishedCompetition(data)
+  }
+
+  const onPublishNews = async (newArticle: ArticleItem, reviewId: number | string, photoAttachmentId: string | null): Promise<void> => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const review = reviews.find((item) => item.id === reviewId)
+    if (!review || review.status !== "Disetujui" || review.publishedAsNews) throw new Error("Prestasi belum disetujui atau beritanya sudah diterbitkan.")
+    const achievementId = review.dbId || review.id
+    if (typeof achievementId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(achievementId)) throw new Error("Prestasi ini belum tersimpan di database.")
+    const { data, error } = await supabase.rpc("admin_publish_achievement_news", {
+      p_achievement_id: achievementId, p_title: newArticle.title, p_category: newArticle.category,
+      p_body: newArticle.description, p_entry_year: Number(newArticle.entryYear),
+      p_photo_attachment_id: photoAttachmentId,
+    })
+    if (error || !data) throw new Error(error?.message || "Berita gagal diterbitkan.")
+    setReviews((prev) => prev.map((item) => item.id === reviewId ? { ...item, publishedAsNews: true } : item))
+    const { data: published } = await supabase.from("published_news").select("*").eq("id", data).maybeSingle()
+    setArticlesList((prev) => [{
+      ...newArticle, id: data, reviewId,
+      ...publishedNewsCover(data, published?.photo_available ?? Boolean(photoAttachmentId), published?.photo_credit),
+      title: published?.title || newArticle.title, description: published?.body || newArticle.description,
+      student: published?.public_student_name || newArticle.student,
+      program: published?.public_program_study ? published.public_program_study + (published.public_entry_year ? " • Angkatan " + published.public_entry_year : "") : newArticle.program,
+      event: published?.event_name || newArticle.event, quote: published?.quote || undefined,
+    }, ...prev.filter((item) => item.id !== data)])
+  }
+
+  const onUpdateNewsPhoto = async (achievementId: string, photoAttachmentId: string | null) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const { data: articleId, error } = await supabase.rpc("admin_set_published_news_photo", {
+      p_achievement_id: achievementId, p_photo_attachment_id: photoAttachmentId,
+    })
+    if (error || !articleId) throw new Error(error?.message || "Sampul berita gagal disimpan.")
+    const cover = publishedNewsCover(articleId, Boolean(photoAttachmentId))
+    setArticlesList((prev) => prev.map((item) => item.id === articleId ? { ...item, ...cover } : item))
+  }
+
+  const approveCompetitionSubmission = async (id: string, posterPath: string) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const { data, error } = await supabase.rpc("admin_approve_and_publish_competition", { p_id: id, p_poster_path: posterPath })
+    if (error || !data) throw new Error(error?.message || "Pengajuan gagal dipublikasikan.")
+    setCompetitionSubmissions((prev) => prev.map((sub) => sub.id === id ? { ...sub, status: "approved", reviewedAt: new Date().toISOString() } : sub))
+    await addPublishedCompetition(data)
+  }
+
+  const setCompetitionPoster = async (id: string, posterPath: string) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const { error } = await supabase.rpc("admin_set_competition_poster", { p_id: id, p_poster_path: posterPath })
+    if (error) throw new Error(error.message || "Poster gagal disimpan.")
+    setCompetitionsList((prev) => prev.map((item) => item.id === id
+      ? { ...item, posterPath, posterUrl: posterPublicUrl(posterPath) }
+      : item))
+  }
+
+  const rejectCompetitionSubmission = async (id: string, reason: string) => {
+    if (!supabase) throw new Error("Koneksi Supabase belum tersedia.")
+    const { error } = await supabase.rpc("review_competition_submission", {
+      p_id: id, p_decision: "rejected", p_notes: reason.trim(),
+    })
+    if (error) throw new Error("Penolakan belum tersimpan. Muat ulang antrean, lalu coba lagi.")
+    setCompetitionSubmissions((previous) => previous.map((item) => item.id === id
+      ? { ...item, status: "rejected", rejectionReason: reason.trim(), reviewedAt: new Date().toISOString() }
+      : item))
   }
 
   return (
@@ -1019,7 +622,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         setRole,
         currentUser,
         setCurrentUser,
+        avatarUrl,
+        setAvatarUrl,
         loggedIn,
+        isSuperAdmin,
         mobileNav,
         setMobileNav,
         loginOpen,
@@ -1031,10 +637,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         newSubmission,
         setNewSubmission,
         competitionsList,
+        competitionsStatus,
         setCompetitionsList,
         articlesList,
+        articlesStatus,
         setArticlesList,
         reviews,
+        reviewsSyncError,
         setReviews,
         competitionSubmissions,
         setCompetitionSubmissions,
@@ -1043,8 +652,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         updateReviewStatus,
         onAddCompetition,
         onPublishNews,
-        addCompetitionSubmission,
+        onUpdateNewsPhoto,
         approveCompetitionSubmission,
+        setCompetitionPoster,
         rejectCompetitionSubmission,
       }}
     >

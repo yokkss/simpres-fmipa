@@ -7,8 +7,8 @@ Deno.serve(async (request) => {
     status: 401, headers: { "content-type": "application/json", "cache-control": "no-store" },
   })
   try {
-    const proxySecret = Deno.env.get("STAFF_LOGIN_PROXY_SECRET")
-    const hmacSecret = Deno.env.get("STAFF_LOGIN_HMAC_SECRET")
+    const proxySecret = Deno.env.get("STUDENT_LOGIN_PROXY_SECRET")
+    const hmacSecret = Deno.env.get("STUDENT_LOGIN_HMAC_SECRET")
     const url = Deno.env.get("SUPABASE_URL")
     const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
     const publicKey = Deno.env.get("SUPABASE_ANON_KEY")

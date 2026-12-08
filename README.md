@@ -1,4 +1,4 @@
-A<div align="center">
+<div align="center">
 
 # 🏆 SIMPRES FMIPA
 
@@ -16,6 +16,7 @@ A<div align="center">
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Supabase-Database%20%26%20Auth-3FCF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
   <img src="https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white" alt="Vercel" />
 </p>
 
@@ -29,63 +30,69 @@ A<div align="center">
 
 ## 📖 Tentang Proyek
 
-**SIMPRES FMIPA** merupakan proyek aplikasi web dalam bidang **Rekayasa Perangkat Lunak (RPL)** yang berfokus pada pengelolaan informasi prestasi mahasiswa di lingkungan Fakultas Matematika dan Ilmu Pengetahuan Alam, Universitas Udayana.
-
-Aplikasi ini dirancang untuk memudahkan mahasiswa dalam memperoleh informasi lomba dan mengajukan prestasi, sekaligus menyediakan alur bagi pengelola/admin untuk meninjau pengajuan dan mengelola publikasi informasi prestasi.
-
-### 🎯 Tujuan
-
-- Memusatkan informasi dan dokumentasi prestasi mahasiswa.
-- Memudahkan pengajuan dan peninjauan data prestasi.
-- Memperluas akses informasi kompetisi serta kegiatan mahasiswa.
-- Mendukung publikasi pencapaian mahasiswa FMIPA.
-- Menyediakan antarmuka yang mudah digunakan di berbagai ukuran layar.
+**SIMPRES FMIPA** adalah proyek **Rekayasa Perangkat Lunak (RPL)** untuk mengelola informasi prestasi mahasiswa di lingkungan FMIPA Universitas Udayana. Mahasiswa mengajukan prestasi beserta berkas pendukung, staf fakultas memverifikasinya, lalu prestasi yang disetujui dapat diterbitkan sebagai berita.
 
 ## ✨ Fitur Utama
 
 | Modul | Deskripsi |
 | --- | --- |
-| 🏅 **Pengajuan Prestasi** | Mahasiswa mengisi informasi prestasi dan melampirkan informasi dokumen pendukung. |
-| ✅ **Review & Verifikasi** | Admin meninjau pengajuan dan mengatur status persetujuan atau penolakan beserta catatannya. |
-| 🏆 **Informasi Kompetisi** | Menampilkan daftar lomba, kategori, penyelenggara, serta tenggat waktu. |
-| 📮 **Pengajuan Informasi Lomba** | Pengajuan informasi kompetisi untuk ditinjau sebelum dipublikasikan ke daftar lomba. |
-| 📰 **Berita & Publikasi** | Menampilkan artikel dan informasi pencapaian mahasiswa. |
-| 👥 **Mode Mahasiswa & Admin** | Alur antarmuka yang dibedakan berdasarkan peran pengguna. |
-| 💾 **Penyimpanan Lokal** | Menyimpan perubahan data simulasi pada `localStorage` browser. |
+| 🏅 **Pengajuan Prestasi** | Mahasiswa mengisi data prestasi, mengunggah sertifikat, foto, dan surat tugas (PDDIKTI). |
+| 📁 **Portofolio** | Mahasiswa melihat status pengajuan dan mengunduh portofolio PDF. |
+| ✅ **Verifikasi** | Staf menyetujui atau menolak pengajuan, memberi catatan, dan menetapkan hasil SKPI. |
+| 🏆 **Informasi Lomba** | Daftar lomba aktif beserta kategori, penyelenggara, dan tenggat. |
+| 📮 **Pengajuan Lomba** | Publik mengajukan informasi lomba dengan verifikasi OTP email, lalu ditinjau staf. |
+| 📰 **Berita Prestasi** | Prestasi yang disetujui dapat diterbitkan sebagai berita dengan foto sampul. |
+| 📊 **Statistik & Analitik** | Ringkasan prestasi per kategori, tingkat, dan program studi (khusus Super Admin). |
+| 👥 **Kelola Pengguna** | Super Admin menonaktifkan atau mengaktifkan kembali akun dan menurunkan Super Admin menjadi Staf. |
 
-> **Catatan:** Proyek saat ini menggunakan data awal (*mock data*) dan state yang disimpan pada browser melalui `localStorage`. Mode autentikasi/peran dan alur persetujuan dalam versi ini tidak boleh dianggap sebagai sistem keamanan atau verifikasi backend produksi. Data tidak otomatis tersinkron antarperangkat maupun antarpengguna.
+### Peran pengguna
+
+| Peran | Cara masuk | Akses |
+| --- | --- | --- |
+| **Mahasiswa** | NIM + kata sandi | Ajukan prestasi, portofolio, pengaturan akun |
+| **Staf** (`petugas`) | ID administrator + kata sandi | Semua fitur admin kecuali Statistik, Analitik, dan Kelola Pengguna |
+| **Super Admin** (`admin`) | ID administrator + kata sandi | Semua fitur |
+
+Pendaftaran mahasiswa wajib memakai email `@student.unud.ac.id` yang memuat NIM, lalu dikonfirmasi lewat tautan email. Akun mahasiswa dan akun staf selalu terpisah.
 
 ## 🛠️ Teknologi
 
 | Teknologi | Kegunaan |
 | --- | --- |
-| **React 19** | Membangun antarmuka berbasis komponen. |
-| **TypeScript 5.7** | Menambahkan tipe statis untuk pemeliharaan kode. |
-| **Vite 8** | Development server dan proses build. |
-| **Tailwind CSS 4** | Styling antarmuka. |
-| **React Router 7** | Navigasi halaman pada aplikasi. |
-| **Vercel** | Hosting aplikasi pada tautan demo. |
+| **React 19 + TypeScript** | Antarmuka berbasis komponen |
+| **Vite 8 + Tailwind CSS 4** | Development server, build, dan styling |
+| **React Router 7** | Navigasi halaman |
+| **Supabase** | PostgreSQL dengan RLS, Auth, Storage, dan Edge Functions |
+| **Vercel** | Hosting dan Vercel Functions (`api/`) sebagai proxy login dan OTP |
+| **Brevo** | Pengiriman email OTP dan email konfirmasi pendaftaran (SMTP) |
+| **jsPDF** | Ekspor portofolio PDF |
 
 ## 🚀 Menjalankan Proyek Secara Lokal
 
 ### Prasyarat
 
-- **Node.js** versi yang kompatibel dengan Vite 8 (Node.js 20.19+ atau 22.12+)
-- **npm**
-- **Git**
+- **Node.js** 20.19+ atau 22.12+
+- **npm** dan **Git**
+- Akses ke project Supabase SIMPRES
 
-### 1. Clone repository
+### 1. Instal dependensi
 
 ```bash
 git clone https://github.com/yokkss/simpres-fmipa.git
 cd simpres-fmipa
-```
-
-### 2. Instal dependensi
-
-```bash
 npm install
 ```
+
+### 2. Siapkan `.env.local`
+
+```bash
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key>
+# Dipakai proxy login lokal (server/studentLoginProxy.ts), minimal 32 karakter
+STUDENT_LOGIN_PROXY_SECRET=<secret yang sama dengan di Supabase>
+```
+
+File `.env*` tidak di-commit dan tidak ikut terunggah ke Vercel.
 
 ### 3. Jalankan aplikasi
 
@@ -93,91 +100,85 @@ npm install
 npm run dev
 ```
 
-Buka alamat lokal yang ditampilkan Vite di terminal (umumnya `http://localhost:5173`).
-
-### 4. Build untuk produksi
-
-```bash
-npm run build
-```
-
-Untuk melihat hasil build secara lokal:
-
-```bash
-npm run preview
-```
+Buka `http://localhost:8443`. Login mahasiswa dan staf berjalan lewat proxy lokal. OTP pengajuan lomba hanya berjalan di Vercel (`api/competition-otp.ts`).
 
 ### Perintah yang tersedia
 
 | Perintah | Fungsi |
 | --- | --- |
-| `npm run dev` | Menjalankan development server. |
-| `npm run build` | Membuat build produksi. |
-| `npm run preview` | Melihat hasil build secara lokal. |
-| `npm run format` | Menjalankan `oxfmt` pada folder `src`. |
+| `npm run dev` | Development server di port 8443 |
+| `npm run build` | Build produksi ke `dist/` |
+| `npm run preview` | Melihat hasil build secara lokal |
+| `npm run typecheck` | Memeriksa tipe TypeScript (`src/` dan `tests/`) |
+| `npm test` | Menjalankan tes di `tests/` dengan test runner bawaan Node (butuh Node 22.18+, yang bisa menjalankan file `.ts` langsung) |
+| `npm run format` | Menjalankan `oxfmt` pada folder `src` |
 
-## 🗂️ Gambaran Struktur Proyek
+## ☁️ Deploy
+
+| Bagian | Cara deploy |
+| --- | --- |
+| Website + `api/` | Vercel CLI: `npx vercel@latest deploy --prod`. Repo GitHub belum tersambung ke Vercel, jadi push tidak memicu deploy. |
+| Database | Migrasi di `supabase/migrations/`, diterapkan ke project Supabase |
+| Edge Functions | `supabase/functions/*`, di-deploy dengan `verify_jwt = false` karena diamankan oleh secret proxy |
+
+Variabel lingkungan Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `STUDENT_LOGIN_PROXY_SECRET`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`.
+Secret Supabase Edge Functions: `STUDENT_LOGIN_PROXY_SECRET`, `STUDENT_LOGIN_HMAC_SECRET`.
+
+## 🗂️ Struktur Proyek
 
 ```text
 simpres-fmipa/
-├── public/                # Berkas publik
-├── src/                   # Source code aplikasi
-│   ├── context/           # State dan logika global aplikasi
-│   ├── services/          # Data awal / mock data
-│   ├── App.tsx            # Komponen utama dan provider aplikasi
-│   └── main.tsx           # Entry point React
-├── index.html             # HTML utama
-├── package.json           # Dependensi dan scripts
-├── tsconfig.json          # Konfigurasi TypeScript
-├── vite.config.ts         # Konfigurasi Vite
-└── vercel.json            # Konfigurasi deployment Vercel
+├── api/                   # Vercel Functions: proxy login mahasiswa, login staf, OTP lomba
+├── server/                # Proxy login untuk development lokal
+├── public/                # Logo, latar, dan font
+├── scripts/               # Skrip bantu (pengaturan Supabase Auth)
+├── src/
+│   ├── components/        # Komponen UI (header, modal, dropdown, dll.)
+│   ├── context/           # AppContext: sesi, role, dan aksi data Supabase
+│   ├── hooks/             # Hook bersama
+│   ├── pages/             # Halaman publik, mahasiswa, dan admin
+│   ├── routes/            # Routing dan penjaga role
+│   ├── services/          # Akses Supabase dan logika pendukung
+│   └── types/             # Tipe aplikasi dan tipe database
+├── supabase/
+│   ├── functions/         # Edge Functions: student-login, staff-login, competition-otp, news-photo
+│   └── migrations/        # Skema database, RLS, dan fungsi
+├── index.html
+├── vite.config.ts
+└── vercel.json
 ```
 
-## 🔄 Gambaran Alur Penggunaan
+## 🔄 Alur Penggunaan
 
-1. **Mahasiswa** mengakses aplikasi, melihat informasi lomba dan prestasi, lalu mengisi pengajuan.
-2. **Pengajuan** masuk ke daftar review dalam state aplikasi.
-3. **Admin** meninjau informasi serta menetapkan status pengajuan.
-4. **Informasi yang disetujui** dapat digunakan dalam alur pengelolaan dan publikasi yang tersedia pada aplikasi.
-
-> Pada versi prototipe, alur tersebut disimulasikan di browser. Implementasi backend, autentikasi nyata, penyimpanan dokumen, dan database terpusat diperlukan sebelum digunakan untuk data operasional sungguhan.
-
-## 🌐 Demo
-
-Akses aplikasi melalui:
-
-### **[simpres-fmipa.vercel.app](https://simpres-fmipa.vercel.app/)**
+1. **Mahasiswa** mendaftar dengan email kampus, mengonfirmasi email, lalu mengajukan prestasi beserta berkasnya.
+2. **Staf** memeriksa berkas di Panel Admin, lalu menyetujui atau menolak dengan catatan dan hasil SKPI.
+3. **Prestasi yang disetujui** masuk ke portofolio mahasiswa dan dapat diterbitkan sebagai berita.
+4. **Publik** dapat mengajukan informasi lomba (dengan OTP email), yang kemudian ditinjau dan diterbitkan staf.
 
 ## 🧭 Rencana Pengembangan
 
-Beberapa kemungkinan pengembangan berikut **belum dinyatakan sebagai fitur yang tersedia**:
-
-- [ ] Integrasi backend API dan database terpusat.
-- [ ] Autentikasi pengguna dan kontrol akses berbasis peran di server.
-- [ ] Penyimpanan dokumen pendukung yang aman.
-- [ ] Riwayat audit untuk verifikasi prestasi.
-- [ ] Pengujian otomatis dan pipeline CI/CD.
+- [ ] Perluas pengujian otomatis (tes RLS) dan tambahkan pipeline CI.
+- [ ] Pagination antrean prestasi untuk data besar.
+- [ ] Email pengirim dengan domain sendiri.
 
 ## 🤝 Kontribusi
-
-Kontribusi pengembangan dapat dilakukan melalui branch terpisah dan Pull Request.
 
 1. Fork repository atau minta akses sebagai collaborator.
 2. Buat branch baru: `git checkout -b fitur/nama-fitur`.
 3. Lakukan perubahan, lalu commit dengan pesan yang jelas.
 4. Push branch dan buat Pull Request ke branch `main`.
 
-Lihat daftar kontributor GitHub di [Contributors](https://github.com/yokkss/simpres-fmipa/graphs/contributors).
+Lihat daftar kontributor di [Contributors](https://github.com/yokkss/simpres-fmipa/graphs/contributors).
 
 ## 👨‍💻 Pengembang
 
-Dikembangkan sebagai proyek **Rekayasa Perangkat Lunak (RPL)** untuk konteks FMIPA Universitas Udayana.
+Dikembangkan sebagai proyek **Rekayasa Perangkat Lunak (RPL)** untuk FMIPA Universitas Udayana.
 
 Pemilik repository: **[@yokkss](https://github.com/yokkss)**
 
 ## 📄 Lisensi
 
-Belum ada berkas `LICENSE` yang teridentifikasi pada root repository saat README ini disusun. Hak penggunaan, modifikasi, dan distribusi mengikuti ketentuan pemilik proyek sampai lisensi ditetapkan.
+Belum ada berkas `LICENSE` di root repository. Hak penggunaan, modifikasi, dan distribusi mengikuti ketentuan pemilik proyek sampai lisensi ditetapkan.
 
 ---
 

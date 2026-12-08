@@ -42,7 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogin,
   onRegister,
 }) => {
-  const { reviews, competitionSubmissions } = useApp()
+  const { reviews, competitionSubmissions, isSuperAdmin } = useApp()
   const pendingAchievements = reviews.filter((i) => i.status === "Menunggu").length
   const pendingCompetitions = competitionSubmissions.filter((i) => i.status === "pending").length
 
@@ -119,6 +119,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               )}
             </button>
+            {isSuperAdmin && (
+              <>
             <button
               className={page === "statistics" ? "active" : ""}
               onClick={() => {
@@ -139,6 +141,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Icon name="sparkle" />
               <span>Analitik Internal Admin</span>
             </button>
+            <button
+              className={page === "adminUsers" ? "active" : ""}
+              onClick={() => {
+                setPage("adminUsers")
+                close()
+              }}
+            >
+              <Icon name="user" />
+              <span>Kelola Pengguna & Role</span>
+            </button>
+              </>
+            )}
           </>
         ) : (
           navItems

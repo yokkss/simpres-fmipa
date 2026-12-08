@@ -1,13 +1,40 @@
-# Fondasi login staf — belum siap diaktifkan
+# Login staf (Super Admin dan Staf)
 
-Endpoint `functions/staff-login/index.ts` dan migrasi `20261105054637_staff_login_limits.sql` adalah rancangan awal, belum diterapkan atau di-deploy. Form login tetap dinonaktifkan; tidak ada autentikasi end-to-end yang telah diuji. Jangan aktifkan endpoint ini sampai seluruh prasyarat berikut tersedia dan ditinjau.
+Status per 1 Desember 2026: **aktif di production**.
 
-- Endpoint memerlukan proxy tepercaya yang membuang header `x-simpres-proxy-secret` dan `x-simpres-client-ip` dari klien, menentukan IP sesungguhnya dari koneksi yang telah diverifikasi, menerapkan batas ukuran body, dan menyisipkan header baru. Header rahasia harus unik, disimpan hanya pada proxy dan server, dan tidak dicatat. Konfigurasi gateway dan proxy tersebut **belum tersedia**; header IP biasa dari klien tidak dapat dipercaya. Endpoint gagal tertutup jika konfigurasi tidak ada. Gateway juga harus mendukung permintaan pralogin tanpa menganggap publishable key sebagai identitas pengguna.
-- Migrasi mencatat hanya HMAC ID/IP dan batas lima percobaan per 15 menit per kunci di database; belum diuji konkurensinya. Ini perlu perlindungan tambahan terhadap banyak ID/IP, rotasi secret, retensi/pembersihan, anti-enumerasi termasuk perbedaan waktu, dan kebijakan lockout/denial-of-service sebelum penggunaan. Supabase Auth juga perlu rate limit sendiri karena endpoint Auth langsung dapat diakses.
-- `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `STAFF_LOGIN_PROXY_SECRET`, `STAFF_LOGIN_HMAC_SECRET`, dan `SUPABASE_URL` hanya disediakan pada server; jangan tulis secret ke source, frontend, chat, atau log. Password dan token tidak boleh tercatat di proxy, handler, telemetry atau crash reports. Lindungi sesi, CORS, HTTPS, serta periksa apakah key yang digunakan kompatibel dengan runtime saat deployment.
-- Frontend masih memerlukan integrasi form, penyimpanan dan pemulihan sesi Supabase, logout, pemeriksaan peran terkini dan peran nonaktif, serta halaman/route petugas. Panel verifikasi masih memakai data simulasi; jangan menganggapnya tersambung atau mengizinkan operasi simulasi sebagai data resmi. Endpoint tidak menyelesaikan integrasi ini.
-- Layanan pembuatan staf, autentikasi NIM, dan verifikasi email untuk akun dibuat administratif belum diimplementasikan. `BOOTSTRAP_ADMIN.md` menjelaskan pemeriksaan dan batasan bootstrap; jangan membuat akun atau mengonfirmasi email secara manual tanpa bukti kepemilikan. Alur pengiriman verifikasi yang sesuai harus ditentukan dan diuji sebelum langkah bootstrap.
+## Alur
 
-## Pemeriksaan sebelum integrasi
+1. Form **Admin / Staf** di `src/components/common/AuthModal.tsx` mengirim `{ id, password }` ke `/api/staff-login`.
+2. `api/staff-login.ts` (Vercel) atau `server/studentLoginProxy.ts` (dev lokal) membuang header dari klien, lalu meneruskan permintaan ke edge function `staff-login` dengan header `x-simpres-proxy-secret` dan `x-simpres-client-ip` (IP dari Vercel atau koneksi lokal).
+3. `supabase/functions/staff-login/index.ts`:
+   - mencocokkan secret proxy secara constant-time (HMAC),
+   - membatasi percobaan per ID dan per IP lewat `server_take_staff_login_attempt` (5 percobaan per 15 menit per kunci),
+   - mencari akun dari ID administrator (`server_find_staff_by_administrator_id`),
+   - mensyaratkan email terkonfirmasi, kata sandi benar, dan role `admin`/`petugas` yang aktif,
+   - mengembalikan token sesi. Semua kegagalan dibalas 401 dengan pesan yang sama (anti-enumerasi).
+4. Frontend memanggil `supabase.auth.setSession`, lalu `AppContext` membaca role dari database. Pengalihan ke Panel Admin terjadi setelah role terbaca, bukan dari tab yang dipilih.
 
-Pada proyek pengembangan terisolasi dan dengan izin terpisah: tinjau dan terapkan migrasi, uji limiter bersamaan dan hak RPC, konfigurasikan proxy yang benar-benar tepercaya, lalu uji ID benar/salah, password salah, akun nonaktif/tidak terverifikasi, role berubah saat login, token kedaluwarsa/refresh/logout, dan kegagalan semua dependensi. Pastikan tidak ada log rahasia dan tidak ada kemungkinan melewati pembatasan melalui endpoint upstream. Lakukan audit RLS dan fungsi SECURITY DEFINER yang masih tertunda. Tidak ada hasil uji tersebut yang dapat disimpulkan dari build frontend atau pemeriksaan teks.
+## Konfigurasi
+
+| Tempat | Nilai |
+| --- | --- |
+| Supabase Edge Function secrets | `STUDENT_LOGIN_PROXY_SECRET`, `STUDENT_LOGIN_HMAC_SECRET` (dipakai bersama `student-login` dan `competition-otp`) |
+| Vercel env | `VITE_SUPABASE_URL`, `STUDENT_LOGIN_PROXY_SECRET` |
+| Deploy function | `verify_jwt = false`; keamanan berasal dari secret proxy |
+
+## Peran
+
+| Role di `staff_roles` | Nama di UI | Akses |
+| --- | --- | --- |
+| `admin` | Super Admin | Semua fitur, termasuk Statistik, Analitik, dan Kelola Pengguna |
+| `petugas` | Staf | Semua fitur admin kecuali Statistik, Analitik, dan Kelola Pengguna |
+
+- Akun mahasiswa dan akun staf **selalu terpisah** (trigger `separate_staff_account` / `separate_student_account`), sehingga seseorang tidak bisa memverifikasi prestasinya sendiri.
+- Membuat akun staf: buat user di Supabase Auth (email terkonfirmasi), lalu panggil `create_staff_with_administrator_id(user_id, 'petugas', '<id-login>')` sebagai Super Admin.
+- Super Admin dapat menonaktifkan atau mengaktifkan kembali akun mana pun dan menurunkan Super Admin menjadi Staf dari halaman **Kelola Pengguna** (`admin_set_account_blocked`, `admin_demote_staff`). Super Admin aktif terakhir tidak dapat diturunkan atau dinonaktifkan, dan setiap perubahan role tercatat di `simpres_private.staff_role_events`.
+
+## Belum dikerjakan
+
+- Rotasi secret proxy dan HMAC.
+- Pembersihan berkala tabel `simpres_private.staff_login_limits`.
+- Tes otomatis untuk limiter dan alur login.

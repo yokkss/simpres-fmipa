@@ -1,6 +1,6 @@
 import { ReactNode } from "react"
 
-export type Page = "dashboard" | "submit" | "submitCompetition" | "portfolio" | "competitions" | "news" | "statistics" | "settings" | "admin" | "adminAnalytics" | "adminCompetitions" | "notFound"
+export type Page = "dashboard" | "submit" | "submitCompetition" | "portfolio" | "competitions" | "news" | "statistics" | "settings" | "admin" | "adminAnalytics" | "adminCompetitions" | "adminUsers" | "notFound"
 
 export type Role = "student" | "admin" | null
 
@@ -28,9 +28,12 @@ export interface CompetitionSubmissionItem {
   status: CompetitionSubmissionStatus
   rejectionReason?: string
   reviewedAt?: string
+  /** Poster sent by the submitter (private storage path). */
+  posterPath?: string
 }
 
 export interface CompetitionItem {
+  publishedAt?: string
   id?: number | string
   title: string
   category: string
@@ -40,9 +43,14 @@ export interface CompetitionItem {
   color?: string
   description?: string
   link?: string
+  /** Storage path of the poster (1080 x 1350); set when publishing. */
+  posterPath?: string
+  /** Public URL of the poster, for display. */
+  posterUrl?: string
 }
 
 export interface ArticleItem {
+  entryYear?: number
   id?: number | string
   reviewId?: number | string
   publishedAt?: string
@@ -56,15 +64,29 @@ export interface ArticleItem {
   level: string
   image: string
   credit?: string
+  /** Profile photo of the submitting student (published news only). */
+  studentPhoto?: string
   description: string
   quote?: string
 }
 
-export type AchievementCategory = "Akademik dan Ilmiah" | "Olahraga" | "Seni dan Budaya" | "Teknologi dan Inovasi" | "Kewirausahaan" | "Pengabdian dan Sosial"
+export const ACHIEVEMENT_CATEGORIES = [
+  "Olahraga",
+  "Riset dan Inovasi; STEM",
+  "Riset dan Inovasi; SSH",
+  "Seni dan Budaya",
+  "Minat Khusus",
+]
+
+export type AchievementCategory = "Olahraga" | "Riset dan Inovasi; STEM" | "Riset dan Inovasi; SSH" | "Seni dan Budaya" | "Minat Khusus"
+
+export const ACHIEVEMENT_TYPES = ["Prestasi PDDIKTI", "Prestasi Non DIKTI"]
+export const PARTICIPATION_TYPES = ["Individu", "Kelompok"]
 
 export interface ReviewItem {
   id: number | string
   dbId?: string
+  studentId?: string
   student: string
   nim: string
   prodi: string
@@ -78,6 +100,13 @@ export interface ReviewItem {
   description?: string
   quote?: string
   organizer?: string
+  supervisorName?: string
+  achievementType?: string
+  academicYear?: string
+  assignmentLetterNumber?: string
+  assignmentLetterDate?: string
+  participationType?: string
+  groupMembers?: string[]
   status: AchievementStatus
   publishedAsNews?: boolean
   skpiPoints?: number
@@ -94,10 +123,18 @@ export interface CurrentUser {
   id: string
   name: string
   email: string
+  phone?: string
+  notifications?: {
+    notify_reviews: boolean
+    notify_competitions: boolean
+    notify_deadlines: boolean
+  }
   nim?: string
   prodi?: string
   entryYear?: number
   role: Role
+  /** Staff level for role "admin": "admin" is Super Admin, "petugas" is Staf. */
+  staffRole?: "admin" | "petugas"
 }
 
 export interface StudentProfile {

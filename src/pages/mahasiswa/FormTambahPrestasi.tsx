@@ -1,18 +1,16 @@
-import React, { FormEvent, useState } from "react"
+import React, { FormEvent, useEffect, useState } from "react"
 import Icon from "../../components/ui/Icon"
 import { CustomDropdown } from "../../components/ui/CustomDropdown"
 import { PageHeader } from "../../components/common/PageHeader"
 import { SKPI_RESULTS } from "../../services/skpiPoints"
+import { validateEvidence } from "../../services/achievementFiles"
+
+import { ACHIEVEMENT_CATEGORIES, ACHIEVEMENT_TYPES, PARTICIPATION_TYPES } from "../../types"
+import { isValidAcademicYear } from "../../services/academicYear"
+import { normalizeGroupMembers } from "../../services/achievementParticipants"
 import { useApp } from "../../context/AppContext"
 
-export const PRESTASI_CATEGORIES = [
-  "Akademik dan Ilmiah",
-  "Olahraga",
-  "Seni dan Budaya",
-  "Teknologi dan Inovasi",
-  "Kewirausahaan",
-  "Pengabdian dan Sosial",
-]
+export const PRESTASI_CATEGORIES = ACHIEVEMENT_CATEGORIES
 
 export const TINGKAT_OPTIONS = [
   "Universitas",
@@ -28,42 +26,30 @@ export interface FormTambahPrestasiProps {
     category: string
     level: string
     organizer?: string
+    supervisorName?: string
+    achievementType: string
+    academicYear: string
+    assignmentLetterNumber?: string
+    assignmentLetterDate?: string
+    assignmentLetter?: File
+    participationType: string
+    groupMembers: string[]
     date?: string
     rank?: string
     skpiResult?: string
     location?: string
     description?: string
     quote?: string
-    photo?: string
-    document?: string
-    documentUrl?: string
-    filesCount?: number
-    studentName?: string
-    nim?: string
-    prodi?: string
-  }) => void
+    certificates: File[]
+    photo?: File
+  }) => Promise<void>
   onCancel?: () => void
-}
-
-const formatSubmissionDate = (rawDate: string): string => {
-  if (!rawDate) return "Hari ini"
-  try {
-    const d = new Date(rawDate)
-    if (isNaN(d.getTime())) return rawDate
-    return d.toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    })
-  } catch {
-    return rawDate
-  }
 }
 
 interface FileUploadItem {
   name: string
-  size: string
-  url?: string
+  mimeType: string
+  url: string
 }
 
 export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
@@ -72,14 +58,23 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
 }) => {
   const { currentUser } = useApp()
   const [message, setMessage] = useState("")
+  const [saving, setSaving] = useState(false)
   const [kategori, setKategori] = useState("")
   const [tingkat, setTingkat] = useState("")
-  const [files, setFiles] = useState<FileUploadItem[]>([])
+  const [files, setFiles] = useState<File[]>([])
   const [photoPreview, setPhotoPreview] = useState<string>("")
-  const [photoFileName, setPhotoFileName] = useState<string>("")
+  const [photo, setPhoto] = useState<File>()
   const [namaPrestasi, setNamaPrestasi] = useState("")
   const [namaKompetisi, setNamaKompetisi] = useState("")
   const [penyelenggara, setPenyelenggara] = useState("")
+  const [dosenPembimbing, setDosenPembimbing] = useState("")
+  const [tipePrestasi, setTipePrestasi] = useState("")
+  const [tahunAjaran, setTahunAjaran] = useState("")
+  const [nomorSurat, setNomorSurat] = useState("")
+  const [tanggalSurat, setTanggalSurat] = useState("")
+  const [suratTugas, setSuratTugas] = useState<File>()
+  const [kepesertaan, setKepesertaan] = useState("")
+  const [anggotaKelompok, setAnggotaKelompok] = useState("")
   const [tanggal, setTanggal] = useState("")
   const [capaian, setCapaian] = useState("")
   const [skpiResult, setSkpiResult] = useState("")
@@ -88,23 +83,28 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
   const [kesanPesan, setKesanPesan] = useState("")
   const [previewDoc, setPreviewDoc] = useState<FileUploadItem | null>(null)
 
+  useEffect(() => {
+    if (!photo) { setPhotoPreview(""); return }
+    const url = URL.createObjectURL(photo)
+    setPhotoPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [photo])
+
+  useEffect(() => {
+    const url = previewDoc?.url
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [previewDoc])
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      const selectedFiles = Array.from(e.target.files)
-      selectedFiles.forEach((f) => {
-        const reader = new FileReader()
-        reader.onload = (ev) => {
-          setFiles((prev) => [
-            ...prev,
-            {
-              name: f.name,
-              size: (f.size / (1024 * 1024)).toFixed(2) + " MB",
-              url: ev.target?.result as string,
-            },
-          ])
-        }
-        reader.readAsDataURL(f)
-      })
+    const selectedFiles = Array.from(e.currentTarget.files || [])
+    e.currentTarget.value = ""
+    try {
+      if (files.length + selectedFiles.length > 10) throw new Error("Maksimal 10 berkas sertifikat.")
+      for (const file of selectedFiles) validateEvidence(file, "certificate")
+      setFiles((previous) => [...previous, ...selectedFiles])
+      setMessage("")
+    } catch (error) {
+      setMessage((error as Error).message)
     }
   }
 
@@ -113,41 +113,67 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
   }
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0]
-      setPhotoFileName(file.name)
-      const reader = new FileReader()
-      reader.onload = (ev) => {
-        if (ev.target?.result) {
-          setPhotoPreview(ev.target.result as string)
-        }
-      }
-      reader.readAsDataURL(file)
+    const file = e.currentTarget.files?.[0]
+    e.currentTarget.value = ""
+    if (!file) return
+    try {
+      validateEvidence(file, "photo")
+      setPhoto(file)
+      setMessage("")
+    } catch (error) {
+      setMessage((error as Error).message)
     }
   }
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (saving) return
     if (!kategori || !tingkat || !skpiResult) {
       setMessage("Mohon pilih kategori, tingkat prestasi, dan kategori hasil SKPI terlebih dahulu.")
       return
     }
 
-    const docName = files.length > 0 ? files[0].name : "Tidak ada berkas dipilih"
-    const docUrl = files.length > 0 ? files[0].url : undefined
-    const formattedDate = tanggal ? formatSubmissionDate(tanggal) : "Hari ini"
-
-    setMessage(
-      "Pengajuan prestasi berhasil dikirim! Menunggu verifikasi admin.",
-    )
-    setTimeout(() => {
-      onSuccess?.({
+    if (!files.length) {
+      setMessage("Lampirkan minimal satu sertifikat.")
+      return
+    }
+    if (!ACHIEVEMENT_TYPES.includes(tipePrestasi)) {
+      setMessage("Pilih tipe prestasi terlebih dahulu.")
+      return
+    }
+    if (!isValidAcademicYear(tahunAjaran.trim())) {
+      setMessage("Isi tahun ajaran dengan dua tahun berurutan, misalnya 2026/2027.")
+      return
+    }
+    if (!PARTICIPATION_TYPES.includes(kepesertaan)) {
+      setMessage("Pilih kepesertaan Individu atau Kelompok.")
+      return
+    }
+    if (tipePrestasi === "Prestasi PDDIKTI" && (!nomorSurat.trim() || !tanggalSurat || !suratTugas)) {
+      setMessage("Lengkapi nomor, tanggal, dan file surat tugas / SK untuk Prestasi PDDIKTI.")
+      return
+    }
+    setMessage("")
+    setSaving(true)
+    try {
+      if (!onSuccess) throw new Error("Pengiriman pengajuan belum tersedia.")
+      await onSuccess({
         title: namaPrestasi || "Prestasi Mahasiswa FMIPA",
         event: namaKompetisi || namaPrestasi || "Kompetisi Mahasiswa",
         category: kategori,
         level: tingkat,
-        organizer: penyelenggara || "Universitas Udayana",
-        date: formattedDate,
+        organizer: penyelenggara.trim(),
+        supervisorName: dosenPembimbing.trim() || undefined,
+        achievementType: tipePrestasi,
+        academicYear: tahunAjaran.trim(),
+        assignmentLetterNumber: tipePrestasi === "Prestasi PDDIKTI" ? nomorSurat.trim() : undefined,
+        assignmentLetterDate: tipePrestasi === "Prestasi PDDIKTI" ? tanggalSurat : undefined,
+        assignmentLetter: tipePrestasi === "Prestasi PDDIKTI" ? suratTugas : undefined,
+        participationType: kepesertaan,
+        groupMembers: kepesertaan === "Kelompok"
+          ? normalizeGroupMembers(anggotaKelompok.split(/\r?\n/), currentUser?.name || "")
+          : [],
+        date: tanggal,
         rank: capaian || "Penerima Penghargaan",
         skpiResult,
         location: lokasi || "Kampus Sudirman / Online",
@@ -155,17 +181,14 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           deskripsi ||
           "Pencapaian membanggakan mahasiswa Fakultas MIPA Universitas Udayana.",
         quote: kesanPesan || "",
-        photo:
-          photoPreview ||
-          "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=85",
-        document: docName,
-        documentUrl: docUrl,
-        filesCount: files.length,
-        studentName: currentUser?.name || "Mahasiswa FMIPA",
-        nim: currentUser?.nim || "—",
-        prodi: currentUser?.prodi || "—",
+        certificates: files,
+        photo,
       })
-    }, 1200)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Pengajuan gagal dikirim. Coba lagi.")
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -271,6 +294,55 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               </div>
 
               {/* Baris Tanggal & Tempat Pelaksanaan */}
+              <div className="form-field-group col-span-2">
+                <label htmlFor="achievement-participation">
+                  <span className="form-label-title">
+                    Kepesertaan <span className="req-star">*</span>
+                  </span>
+                </label>
+                <CustomDropdown id="achievement-participation" options={PARTICIPATION_TYPES}
+                  value={kepesertaan} onChange={setKepesertaan} placeholder="Pilih kepesertaan" required />
+              </div>
+              {kepesertaan === "Kelompok" && (
+                <label className="col-span-2">
+                  <span className="form-label-title">Nama Anggota Kelompok Lainnya <span className="req-star">*</span></span>
+                  <textarea required rows={4} value={anggotaKelompok}
+                    onChange={(event) => setAnggotaKelompok(event.target.value)}
+                    placeholder={"Satu nama per baris\nNama anggota kedua\nNama anggota ketiga"} />
+                  <small>Nama pengaju, {currentUser?.name || "sesuai profil akun"}, otomatis ikut sebagai peserta. Semua nama akan tampil saat berita diterbitkan.</small>
+                </label>
+              )}
+
+              <div className="form-field-group">
+                <label htmlFor="achievement-type">
+                  <span className="form-label-title">
+                    Tipe Prestasi <span className="req-star">*</span>
+                  </span>
+                </label>
+                <CustomDropdown id="achievement-type" options={ACHIEVEMENT_TYPES}
+                  value={tipePrestasi} onChange={setTipePrestasi} placeholder="Pilih tipe prestasi" required />
+              </div>
+              <label>
+                <span className="form-label-title">Tahun Ajaran <span className="req-star">*</span></span>
+                <input required value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}
+                  maxLength={9} pattern="[0-9]{4}/[0-9]{4}" placeholder="Contoh: 2026/2027"
+                  title="Dua tahun berurutan, misalnya 2026/2027" />
+              </label>
+
+              {tipePrestasi === "Prestasi PDDIKTI" && (
+                <>
+                  <label>
+                    <span className="form-label-title">Nomor Surat Tugas / SK <span className="req-star">*</span></span>
+                    <input required value={nomorSurat} onChange={(event) => setNomorSurat(event.target.value)}
+                      maxLength={200} placeholder="Nomor surat tugas atau SK" />
+                  </label>
+                  <label>
+                    <span className="form-label-title">Tanggal SK/ST <span className="req-star">*</span></span>
+                    <input required type="date" value={tanggalSurat} onChange={(event) => setTanggalSurat(event.target.value)} />
+                  </label>
+                </>
+              )}
+
               <label>
                 <span className="form-label-title">
                   Tanggal Prestasi <span className="req-star">*</span>
@@ -298,17 +370,31 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               {/* Penyelenggara (Full Width) */}
               <label className="col-span-2">
                 <span className="form-label-title">
-                  Penyelenggara <span className="req-star">*</span>
+                  Link sosmed atau website resmi penyelenggara <span className="req-star">*</span>
                 </span>
                 <input
                   required
+                  type="url"
+                  pattern="https?://.+"
+                  maxLength={2048}
                   value={penyelenggara}
                   onChange={(e) => setPenyelenggara(e.target.value)}
-                  placeholder="Nama institusi atau panitia penyelenggara (contoh: Universitas Indonesia / Pusat Prestasi Nasional)"
+                  placeholder="https://www.instagram.com/penyelenggara"
+                  title="Masukkan tautan resmi yang diawali https:// atau http://"
                 />
               </label>
 
               {/* Deskripsi Prestasi & Peran (Kiri) dan Kesan & Pesan (Kanan) berdampingan */}
+              <label className="col-span-2">
+                <span className="form-label-title">Dosen Pembimbing</span>
+                <input
+                  value={dosenPembimbing}
+                  onChange={(e) => setDosenPembimbing(e.target.value)}
+                  maxLength={200}
+                  placeholder="Nama lengkap dosen pembimbing"
+                />
+              </label>
+
               <label>
                 <span className="form-label-title">
                   Deskripsi Prestasi & Peran <span className="req-star">*</span>
@@ -345,7 +431,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           {/* Card Dokumen Pendukung */}
           <div className="form-card-panel">
             <div className="form-section-title">
-              <span>02</span>
+              <span>1</span>
               <div>
                 <h2>Dokumen Sertifikat Pendukung</h2>
                 <p>
@@ -359,13 +445,14 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                 type="file"
                 multiple
                 accept=".pdf,.jpg,.jpeg,.png"
+                disabled={saving}
                 onChange={handleFileChange}
               />
               <span className="upload-icon-circle">
                 <Icon name="upload" size={24} />
               </span>
               <b>Pilih berkas sertifikat atau tarik ke sini</b>
-              <p>Mendukung format PDF, JPG, PNG (Maks. 10 MB per berkas)</p>
+              <p>Mendukung format PDF, JPG, PNG (maks. 10 berkas, masing-masing 10 MB)</p>
               <span className="upload-browse-btn">Pilih Berkas Dokumen</span>
             </label>
 
@@ -380,11 +467,10 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                     <span className="file-name" title={file.name}>
                       {file.name}
                     </span>
-                    <span className="file-size">{file.size}</span>
-                    {file.url && (
+                    <span className="file-size">{(file.size / 1048576).toFixed(2)} MB</span>
                       <button
                         type="button"
-                        onClick={() => setPreviewDoc(file)}
+                        onClick={() => setPreviewDoc({ name: file.name, mimeType: file.type, url: URL.createObjectURL(file) })}
                         style={{
                           background: "#e0f2fe",
                           color: "#0369a1",
@@ -399,7 +485,6 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                       >
                         Pratinjau
                       </button>
-                    )}
                     <button
                       type="button"
                       className="file-remove-btn"
@@ -417,12 +502,11 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
           {/* Card 03: Foto Dokumentasi Penerima Prestasi (Individu / Tim) */}
           <div className="form-card-panel">
             <div className="form-section-title">
-              <span>03</span>
+              <span>2</span>
               <div>
                 <h2>Foto Penerima Prestasi (Individu / Tim)</h2>
                 <p>
-                  Unggah foto penerima prestasi atau tim. Foto ini akan dipakai
-                  untuk berita prestasi resmi FMIPA jika lolos verifikasi admin.
+                  Dengan mengunggah foto, kamu mengizinkan admin menggunakannya sebagai sampul berita prestasi publik setelah pengajuan disetujui. Pastikan semua orang di foto menyetujui publikasinya.
                 </p>
               </div>
             </div>
@@ -438,19 +522,17 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
                   <div className="photo-preview-name">
                     <Icon name="check" size={16} />
                     <span>
-                      {photoFileName || "Foto dokumentasi pemenang terpilih"}
+                      {photo?.name || "Foto dokumentasi"}
                     </span>
                   </div>
                   <small className="photo-preview-hint">
-                    Foto ini akan otomatis digunakan pada portal berita prestasi
-                    saat disetujui admin.
+                    Foto ini akan dipilih sebagai sampul saat admin menerbitkan berita prestasimu. Sampul berita ditampilkan persegi (1:1), jadi pastikan wajah dan sertifikat berada di tengah.
                   </small>
                   <button
                     type="button"
                     className="photo-remove-btn"
                     onClick={() => {
-                      setPhotoPreview("")
-                      setPhotoFileName("")
+                      setPhoto(undefined)
                     }}
                   >
                     Ganti / Hapus Foto
@@ -461,13 +543,15 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               <label className="upload-zone-modern photo-upload-zone">
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/jpg"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={saving}
                   onChange={handlePhotoChange}
                 />
                 <span className="upload-icon-circle">
                   <Icon name="user" size={24} />
                 </span>
                 <b>Unggah Foto Orang / Tim Juara</b>
+                <p>Gunakan foto <strong>persegi rasio 1:1</strong>, disarankan 1080 × 1080 px.</p>
                 <p>Format JPG, PNG, WEBP (Maksimal 5 MB)</p>
                 <span className="upload-browse-btn">
                   Pilih Foto Dokumentasi
@@ -475,6 +559,44 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               </label>
             )}
           </div>
+
+          {tipePrestasi === "Prestasi PDDIKTI" && (
+            <div className="form-card-panel">
+              <div className="form-section-title">
+                <span>3</span>
+                <div>
+                  <h2>File surat tugas / SK <span className="req-star">*</span></h2>
+                  <p>Lampirkan surat tugas atau SK untuk Prestasi PDDIKTI.</p>
+                </div>
+              </div>
+              <label className="upload-zone-modern">
+                <input type="file" required={!suratTugas} accept=".pdf,.jpg,.jpeg,.png" disabled={saving}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0]
+                    event.currentTarget.value = ""
+                    if (!file) return
+                    try {
+                      validateEvidence(file, "assignment_letter")
+                      setSuratTugas(file)
+                      setMessage("")
+                    } catch (error) {
+                      setMessage(error instanceof Error ? error.message : "File surat tidak valid.")
+                    }
+                  }} />
+                <Icon name="upload" size={24} />
+                <b>{suratTugas ? "Ganti file surat tugas / SK" : "Unggah surat tugas / SK"}</b>
+                <p>Satu file PDF, JPG, atau PNG. Maksimal 10 MB.</p>
+              </label>
+              {suratTugas && (
+                <div className="uploaded-file-chip mt-3">
+                  <Icon name="file" size={16} />
+                  <span className="file-name">{suratTugas.name}</span>
+                  <span className="file-size">{(suratTugas.size / 1048576).toFixed(2)} MB</span>
+                  <button type="button" className="secondary" disabled={saving} onClick={() => setSuratTugas(undefined)}>Hapus file</button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bagian Bawah Penuh: Ketentuan SKPI & Aksi Kirim (Rata Kiri-Kanan / Full Width) */}
@@ -540,8 +662,8 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
             )}
 
             <div className="submit-action-buttons">
-              <button type="submit" className="primary wide-submit-btn">
-                <span>Kirim Pengajuan Prestasi</span>
+              <button type="submit" className="primary wide-submit-btn" disabled={saving} aria-busy={saving}>
+                <span>{saving ? "Menyimpan pengajuan..." : "Kirim Pengajuan Prestasi"}</span>
                 <Icon name="arrow" size={17} />
               </button>
             </div>
@@ -579,7 +701,7 @@ export const FormTambahPrestasi: React.FC<FormTambahPrestasiProps> = ({
               </button>
             </div>
             <div style={{ maxHeight: "70vh", overflow: "auto", textAlign: "center" }}>
-              {previewDoc.url?.startsWith("data:image/") || previewDoc.name.match(/\.(png|jpg|jpeg|webp)$/i) ? (
+              {previewDoc.mimeType.startsWith("image/") ? (
                 <img
                   src={previewDoc.url}
                   alt={previewDoc.name}

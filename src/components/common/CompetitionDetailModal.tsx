@@ -1,4 +1,4 @@
-import React from "react"
+import React, { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import Icon from "../ui/Icon"
 import { CompetitionItem } from "../../types"
@@ -14,11 +14,17 @@ export const CompetitionDetailModal: React.FC<CompetitionDetailModalProps> = ({
   onClose,
 }) => {
   useBodyScrollLock(Boolean(competition))
+  const [expanded, setExpanded] = useState(false)
+  useEffect(() => { setExpanded(false) }, [competition?.id, competition?.title])
 
   if (!competition) return null
 
   const isNonAcademic = (competition.category || "").toLowerCase().includes("non")
   const categoryTheme = isNonAcademic ? "non-akademik" : "akademik"
+
+  const registrationUrl = competition.link && /^https?:\/\//i.test(competition.link) ? competition.link : null
+  const description = competition.description || "Deskripsi belum tersedia."
+  const longDescription = description.length > 320
 
   const modalContent = (
     <div
@@ -32,7 +38,14 @@ export const CompetitionDetailModal: React.FC<CompetitionDetailModalProps> = ({
         onClick={onClose}
         aria-label="Tutup detail"
       />
-      <section className="detail-panel">
+      <section className={`detail-panel${competition.posterUrl ? " has-poster" : ""}`}>
+        <div className={competition.posterUrl ? "detail-with-poster" : undefined}>
+        {competition.posterUrl && (
+          <a className="detail-poster" href={competition.posterUrl} target="_blank" rel="noopener noreferrer" aria-label="Buka poster ukuran penuh">
+            <img src={competition.posterUrl} alt={`Poster ${competition.title}`} />
+          </a>
+        )}
+        <div className={competition.posterUrl ? "detail-main" : undefined}>
         <div className={`detail-hero ${categoryTheme}`}>
           <div>
             <span className="category">PENDAFTARAN DIBUKA</span>
@@ -73,53 +86,30 @@ export const CompetitionDetailModal: React.FC<CompetitionDetailModalProps> = ({
                 <b>{competition.category}</b>
               </div>
             </div>
-            <div>
-              <span className="detail-summary-icon">
-                <Icon name="user" size={19} />
-              </span>
-              <div>
-                <p>Peserta</p>
-                <b>Mahasiswa aktif</b>
-              </div>
-            </div>
           </div>
           <div className="detail-copy">
             <h3>Tentang Kompetisi</h3>
-            <p>
-              {competition.description ||
-                "Kompetisi tingkat nasional yang menjadi wadah bagi mahasiswa untuk mengembangkan gagasan, kemampuan analitis, dan inovasi. Peserta berkesempatan memperluas jejaring sekaligus memperoleh pengalaman berharga."}
+            <p style={{ whiteSpace: "pre-line" }}>
+              {longDescription && !expanded ? `${description.slice(0, 320).trimEnd()}…` : description}
             </p>
-            <h3>Persyaratan Peserta</h3>
-            <ul>
-              <li>
-                Mahasiswa aktif program sarjana atau diploma di lingkungan FMIPA
-                / Universitas Udayana.
-              </li>
-              <li>
-                Dapat mendaftar individu atau tim beranggotakan 2-3 orang.
-              </li>
-              <li>
-                Melampirkan Kartu Tanda Mahasiswa (KTM) yang masih berlaku.
-              </li>
-            </ul>
+            {longDescription && (
+              <button type="button" className="text-button" onClick={() => setExpanded((open) => !open)}>
+                {expanded ? "Tampilkan lebih sedikit" : "Baca selengkapnya"}
+              </button>
+            )}
           </div>
         </div>
         <div className="detail-actions">
           <button className="secondary" onClick={onClose}>
             Kembali
           </button>
-          <button
-            className="primary"
-            onClick={() => {
-              if (competition.link) {
-                window.open(competition.link, "_blank", "noopener,noreferrer")
-              } else {
-                alert("Membuka portal pendaftaran eksternal resmi (simulasi).")
-              }
-            }}
-          >
-            Kunjungi Pendaftaran <Icon name="arrow" size={17} />
-          </button>
+          {registrationUrl ? (
+            <a className="primary" href={registrationUrl} target="_blank" rel="noopener noreferrer">
+              Kunjungi Pendaftaran <Icon name="arrow" size={17} />
+            </a>
+          ) : <p>Tautan pendaftaran belum tersedia.</p>}
+        </div>
+        </div>
         </div>
       </section>
     </div>

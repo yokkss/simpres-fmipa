@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react"
 import { Page, Role } from "../../types"
 import { useApp } from "../../context/AppContext"
+import { getCompetitionStatus, parseCompetitionDeadline } from "../../services/competitionDates"
 
 interface GlassHeaderProps {
   onMenu: () => void
@@ -23,9 +24,40 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
   setPage,
   currentPage,
 }) => {
-  const { reviews, competitionSubmissions, currentUser } = useApp()
+  const { reviews, competitionSubmissions, competitionsList, currentUser, avatarUrl, isSuperAdmin } = useApp()
   const pendingAchievements = reviews.filter((i) => i.status === "Menunggu").length
   const pendingCompetitions = competitionSubmissions.filter((i) => i.status === "pending").length
+
+  const preferences = currentUser?.notifications
+  const now = Date.now()
+  const day = 86400000
+  const alerts: { id: string; title: string; text: string; page: Page }[] = []
+  if (role === "student" && preferences) {
+    if (preferences.notify_reviews) {
+      for (const review of reviews.filter((item) => item.status !== "Menunggu").slice(0, 5)) {
+        alerts.push({ id: String(review.id), title: `Prestasi ${review.status.toLowerCase()}`,
+          text: review.title, page: "portfolio" })
+      }
+    }
+    const competitions = competitionsList.filter((item) => getCompetitionStatus(item, now) === "active")
+    if (preferences.notify_deadlines) {
+      const upcoming = competitions.filter((item) => {
+        const deadline = parseCompetitionDeadline(item.deadlineAt || item.deadline)
+        return deadline !== null && deadline - now <= 3 * day
+      }).slice(0, 5)
+      for (const item of upcoming) alerts.push({
+        id: `deadline-${item.id}`, title: "Batas pendaftaran mendekat", text: `${item.title} · ${item.deadline}`, page: "competitions",
+      })
+    }
+    if (preferences.notify_competitions) {
+      const recent = competitions.filter((item) => item.publishedAt && Date.parse(item.publishedAt) >= now - 7 * day)
+        .sort((a, b) => Date.parse(b.publishedAt!) - Date.parse(a.publishedAt!)).slice(0, 5)
+      for (const item of recent) alerts.push({ id: `new-${item.id}`, title: "Lomba baru", text: item.title, page: "competitions" })
+    }
+  } else if (role === "admin") {
+    if (pendingAchievements) alerts.push({ id: "reviews", title: "Verifikasi prestasi", text: `${pendingAchievements} pengajuan menunggu`, page: "admin" })
+    if (pendingCompetitions) alerts.push({ id: "competitions", title: "Pengajuan lomba", text: `${pendingCompetitions} pengajuan menunggu`, page: "adminCompetitions" })
+  }
 
   const avatarInitials = currentUser?.name
     ? currentUser.name
@@ -39,7 +71,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
       : "MH"
 
   const displayName =
-    currentUser?.name || (role === "admin" ? "Admin FMIPA" : "Mahasiswa FMIPA")
+    currentUser?.name || (role === "admin" ? (isSuperAdmin ? "Admin FMIPA" : "Staf FMIPA") : "Mahasiswa FMIPA")
 
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -105,7 +137,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
 
   return (
     <header className="glass-header-wrapper">
-      <div className="glass-header-bar">
+      <div className={`glass-header-bar${role === "admin" ? " glass-header-bar--admin" : ""}`}>
         {/* Brand Logo & Name */}
         <div
           className="glass-brand-area"
@@ -223,6 +255,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                   </span>
                 )}
               </button>
+              {isSuperAdmin && (
               <button
                 type="button"
                 className={`glass-nav-item ${
@@ -232,6 +265,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
               >
                 Statistik SIMPRES
               </button>
+              )}
             </>
           )}
         </nav>
@@ -266,32 +300,23 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                     <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                     <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                   </svg>
-                  <span className="glass-notif-dot" />
+                  {alerts.length > 0 && <span className="glass-notif-dot" />}
                 </button>
 
                 {notificationsOpen && (
                   <div className="popover notification-popover">
                     <div className="popover-title">
                       <b>Notifikasi</b>
-                      <span className="notif-badge">2 baru</span>
+                      {alerts.length > 0 && <span className="notif-badge">{alerts.length}</span>}
                     </div>
                     <div className="notification-list-scroll">
-                      <div className="notification-item">
-                        <span className="notice-icon success">✓</span>
-                        <div>
-                          <b>Prestasi disetujui</b>
-                          <small>
-                            Finalis PKM telah diverifikasi oleh admin.
-                          </small>
-                        </div>
-                      </div>
-                      <div className="notification-item">
-                        <span className="notice-icon warning">✕</span>
-                        <div>
-                          <b>Pengajuan Ditolak</b>
-                          <small>Cek alasan & catatan admin di portofolio.</small>
-                        </div>
-                      </div>
+                      {alerts.length === 0 && <p className="px-3 py-2">Belum ada notifikasi.</p>}
+                      {alerts.map((alert) => (
+                        <button type="button" className="notification-item w-full text-left" key={alert.id}
+                          onClick={() => { setNotificationsOpen(false); setPage(alert.page) }}>
+                          <div><b>{alert.title}</b><small>{alert.text}</small></div>
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -311,7 +336,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                   aria-label="Menu akun profil"
                 >
                   <span className="glass-avatar">
-                    {avatarInitials}
+                    {avatarUrl ? <img src={avatarUrl} alt="" className="profile-avatar-image" /> : avatarInitials}
                   </span>
                   <span className="glass-profile-name">
                     {displayName}
@@ -329,7 +354,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                       <b>{displayName}</b>
                       <small>
                         {role === "admin"
-                          ? (currentUser?.email || "ID: ADMIN-FMIPA")
+                          ? `${isSuperAdmin ? "Super Admin" : "Staf"} · ${currentUser?.email || "FMIPA"}`
                           : currentUser?.nim ? `NIM: ${currentUser.nim}` : (currentUser?.email || "Mahasiswa FMIPA")}
                       </small>
                     </div>
@@ -386,6 +411,34 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                         <span>Pengajuan Lomba</span>
                       </button>
                     )}
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPage("adminUsers")
+                          setProfileOpen(false)
+                        }}
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                          <circle cx="9" cy="7" r="4" />
+                          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                        </svg>
+                        <span>Kelola Pengguna</span>
+                      </button>
+                    )}
+                    {/* Pengaturan Akun is a student-only page (route /pengaturan). */}
+                    {role === "student" && (
                     <button
                       type="button"
                       onClick={() => {
@@ -408,6 +461,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
                       </svg>
                       <span>Pengaturan Akun</span>
                     </button>
+                    )}
                     <div className="profile-popover-divider" />
                     <button
                       type="button"

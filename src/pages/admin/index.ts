@@ -1,6 +1,1 @@
-export * from "./DashboardAdmin"
-export * from "./VerifikasiPrestasi"
-export * from "./ManajemenMahasiswa"
-export * from "./StatistikPrestasi"
-export * from "./LaporanPrestasi"
 export * from "./AdminPanel"

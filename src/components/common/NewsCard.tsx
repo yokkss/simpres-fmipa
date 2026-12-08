@@ -1,5 +1,6 @@
-import React from "react"
+import React, { useState } from "react"
 import { ArticleItem } from "../../types"
+import { defaultNewsCover } from "../../services/newsCovers"
 
 export interface NewsCardProps {
   item: ArticleItem
@@ -22,22 +23,42 @@ export const getStudentInitials = (name: string): string => {
 
 export const formatPhotoCredit = (credit?: string): string => {
   if (!credit) return "Foto: Humas FMIPA / Unsplash"
-  if (credit.toLowerCase().includes("unsplash")) {
-    return credit.startsWith("Foto:") ? credit : `Foto: ${credit}`
+  return credit.startsWith("Foto:") ? credit : `Foto: ${credit}`
+}
+
+/** Student profile photo, falling back to initials when there is none or it fails to load. */
+export const StudentAvatar: React.FC<{ name: string; photo?: string; className: string }> = ({ name, photo, className }) => {
+  const [failed, setFailed] = useState("")
+  if (photo && failed !== photo) {
+    return (
+      <img
+        src={photo}
+        alt={`Foto profil ${name}`}
+        loading="lazy"
+        onError={() => setFailed(photo)}
+        className={`${className} object-cover bg-slate-100`}
+      />
+    )
   }
-  return `Foto: ${credit} / Unsplash`
+  return (
+    <div className={`${className} bg-blue-600 text-white font-bold flex items-center justify-center`}>
+      {getStudentInitials(name)}
+    </div>
+  )
 }
 
 export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect, separateStudentDetails = false }) => {
-  const initials = getStudentInitials(item.student)
-  const photoCredit = formatPhotoCredit(item.credit)
+  const [failedImage, setFailedImage] = useState("")
+  const useDefault = failedImage === item.image
+  const photoCredit = formatPhotoCredit(useDefault ? "Unsplash" : item.credit)
 
   return (
     <article className="group bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-xl hover:border-blue-200 transition-all duration-200 overflow-hidden flex flex-col h-full">
       {/* Image Container with Badges */}
-      <div className="relative h-52 sm:h-56 w-full overflow-hidden bg-slate-100">
+      <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
         <img
-          src={item.image}
+          src={useDefault ? defaultNewsCover : item.image}
+          onError={() => setFailedImage(item.image)}
           alt={item.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           loading="lazy"
@@ -53,7 +74,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect, separateStud
       </div>
 
       {/* Card Content Body */}
-      <div className="p-5 sm:p-6 flex flex-col flex-1">
+      <div className="p-4 sm:p-5 flex flex-col flex-1">
         {/* Category Badge */}
         <span className="inline-block self-start bg-blue-50 text-blue-600 text-[11px] font-bold tracking-wide px-3 py-0.5 rounded-full mb-3 border border-blue-100/70 uppercase">
           {item.category}
@@ -62,18 +83,17 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect, separateStud
         {/* Title */}
         <h2
           onClick={() => onSelect?.(item)}
-          className="text-slate-900 font-bold text-[17px] sm:text-[18px] leading-snug mb-3.5 hover:text-blue-600 transition-colors cursor-pointer line-clamp-2"
+          className="text-slate-900 font-bold text-[15px] sm:text-[16px] leading-snug mb-3 hover:text-blue-600 transition-colors cursor-pointer line-clamp-2"
         >
           {item.title}
         </h2>
 
         {/* Student Profile Row */}
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
-            {initials}
-          </div>
+        {/* Fixed height so every card lines up; long group names are clamped (full list in the popup). */}
+        <div className="news-student-row flex items-start gap-3 mb-3">
+          <StudentAvatar name={item.student} photo={item.studentPhoto} className="w-10 h-10 rounded-full text-xs shrink-0 shadow-sm" />
           <div className="flex flex-col min-w-0">
-            <span className="news-student-name text-sm font-bold text-slate-800 leading-tight truncate">
+            <span title={item.student} className="news-student-name text-sm font-bold text-slate-800 leading-snug break-words line-clamp-2">
               {item.student}
             </span>
             {(separateStudentDetails ? item.program.split(" • ") : [item.program]).map((detail, index) => (
@@ -85,7 +105,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, onSelect, separateStud
         </div>
 
         {/* Excerpt / Description */}
-        <p className="text-[13px] text-slate-600 leading-relaxed mb-6 flex-1 line-clamp-4">
+        <p className="text-[13px] text-slate-600 leading-relaxed mb-4 flex-1 line-clamp-3">
           {item.description}
         </p>
 

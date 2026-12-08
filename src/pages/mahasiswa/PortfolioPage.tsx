@@ -1,26 +1,64 @@
 import React, { useState, useEffect } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
+import { AchievementFiles } from "../../components/common/AchievementFiles"
 import { PageHeader } from "../../components/common/PageHeader"
 import { ROUTES } from "../../routes/paths"
 import { useApp } from "../../context/AppContext"
 import { ReviewItem } from "../../types"
 import { useBodyScrollLock } from "../../hooks/useBodyScrollLock"
-import { defaultStudentProfile } from "../../services/mockData"
+import { achievementParticipantNames } from "../../services/achievementParticipants"
+import { getStudentAccount } from "../../services/accountSettings"
+import { fetchAchievementReviews } from "../../services/achievementReviews"
 
 export const PortfolioPage: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
-  const { reviews, currentUser } = useApp()
+  const { reviews, currentUser, reviewsSyncError, avatarUrl } = useApp()
 
-  const currentNim = currentUser?.nim || defaultStudentProfile.nim
+  const currentNim = currentUser?.nim
   const myReviews = reviews.filter((r) => r.nim === currentNim || (!r.nim && currentUser?.name && r.student === currentUser.name))
-  const requestedId = (location.state as { submissionId?: number } | null)?.submissionId
+  const requestedId = (location.state as { submissionId?: number | string } | null)?.submissionId
   const requestedItem = myReviews.find((item) => item.id === requestedId) ?? null
   const [activeTab, setActiveTab] = useState<"approved" | "queue">(
     requestedItem && requestedItem.status !== "Disetujui" ? "queue" : "approved",
   )
   const [selectedItem, setSelectedItem] = useState<ReviewItem | null>(requestedItem)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState("")
+
+  const downloadPortfolio = async () => {
+    if (downloading || !currentUser || currentUser.role !== "student") return
+    setDownloading(true)
+    setDownloadError("")
+    try {
+      const account = await getStudentAccount(currentUser.id)
+      const [latestReviews, { createPortfolioPdf }] = await Promise.all([
+        fetchAchievementReviews({ ...currentUser, ...account }),
+        import("../../services/portfolioPdf"),
+      ])
+      const pdf = await createPortfolioPdf(account, latestReviews)
+      await pdf.save(`portofolio-prestasi-${account.nim}.pdf`, { returnPromise: true })
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "Portofolio belum dapat diunduh. Coba lagi.")
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  // Keep an open detail modal in sync with the same persisted achievement.
+  useEffect(() => {
+    setSelectedItem((previous) => previous ? reviews.find((item) => item.id === previous.id) || null : null)
+  }, [reviews])
+
+  useEffect(() => {
+    if (!requestedId) return
+    const item = reviews.find((review) => review.id === requestedId)
+    if (item) {
+      setActiveTab(item.status === "Disetujui" ? "approved" : "queue")
+      setSelectedItem(item)
+    }
+  }, [requestedId])
 
   useBodyScrollLock(Boolean(selectedItem))
 
@@ -69,9 +107,11 @@ export const PortfolioPage: React.FC = () => {
         }
       />
 
+      {reviewsSyncError && <p role="status" className="form-message">{reviewsSyncError}</p>}
+
       <section className="profile-card">
         <div className="large-avatar">
-          {currentUser?.name
+          {avatarUrl ? <img src={avatarUrl} alt="Foto profil mahasiswa" className="profile-avatar-image" /> : currentUser?.name
             ? currentUser.name
                 .split(" ")
                 .filter(Boolean)
@@ -161,15 +201,18 @@ export const PortfolioPage: React.FC = () => {
 
         {activeTab === "approved" && (
           <button
+            type="button"
             className="secondary"
-            onClick={() =>
-              alert("Portofolio digital sedang diunduh (format PDF untuk SKPI).")
-            }
+            disabled={downloading || !approvedList.length}
+            aria-busy={downloading}
+            onClick={() => void downloadPortfolio()}
           >
-            <Icon name="file" size={17} /> Unduh Portofolio SKPI
+            <Icon name="file" size={17} /> {downloading ? "Menyiapkan PDF…" : "Unduh Portofolio SKPI"}
           </button>
         )}
       </div>
+
+      {downloadError && <p role="alert" className="form-message">{downloadError}</p>}
 
       {/* TAB 1: PRESTASI DISETUJUI */}
       {activeTab === "approved" && (
@@ -228,6 +271,11 @@ export const PortfolioPage: React.FC = () => {
                       <span>{a.level}</span>
                       {a.organizer && <span>• {a.organizer}</span>}
                     </p>
+                    {(a.achievementType || a.academicYear || a.participationType) && <p className="mt-2 flex-wrap">
+                      {a.achievementType && <span>{a.achievementType}</span>}
+                      {a.academicYear && <span>Tahun ajaran {a.academicYear}</span>}
+                      {a.participationType && <span>{a.participationType}</span>}
+                    </p>}
                   </div>
                   <button
                     className="certificate"
@@ -298,7 +346,9 @@ export const PortfolioPage: React.FC = () => {
                           className={`status-tag-badge ${
                             item.status === "Ditolak"
                               ? "rejected"
-                              : "pending"
+                              : item.status === "Perlu Perbaikan"
+                                ? "revision"
+                                : "pending"
                           }`}
                         >
                           <span className="status-tag-dot" />
@@ -321,6 +371,11 @@ export const PortfolioPage: React.FC = () => {
                         <b>{item.date}</b>
                         {item.organizer ? ` • Oleh: ${item.organizer}` : ""}
                       </p>
+                      {(item.achievementType || item.academicYear || item.participationType) && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                        {item.achievementType && <span>{item.achievementType}</span>}
+                        {item.academicYear && <span>Tahun ajaran {item.academicYear}</span>}
+                        {item.participationType && <span>{item.participationType}</span>}
+                      </div>}
                     </div>
 
                     <button
@@ -415,10 +470,11 @@ export const PortfolioPage: React.FC = () => {
           className="admin-modal-overlay"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="portfolio-detail-title"
           onClick={() => setSelectedItem(null)}
         >
           <div
-            className="admin-modal-box large"
+            className="admin-modal-box large portfolio-detail-dialog"
             style={{ maxWidth: "680px" }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -453,7 +509,7 @@ export const PortfolioPage: React.FC = () => {
                     flexWrap: "wrap",
                   }}
                 >
-                  <h3 style={{ margin: 0 }}>Detail Pengajuan Prestasi</h3>
+                  <h3 id="portfolio-detail-title" style={{ margin: 0 }}>Detail Pengajuan Prestasi</h3>
                   <span
                     className={`status-tag-badge ${
                       selectedItem.status === "Ditolak"
@@ -519,18 +575,7 @@ export const PortfolioPage: React.FC = () => {
                 {selectedItem.title}
               </h2>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                  backgroundColor: "#f8fafc",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "14px",
-                  padding: "16px",
-                  marginBottom: "16px",
-                }}
-              >
+              <div className="portfolio-detail-summary">
                 <div>
                   <small style={{ color: "#64748b", fontSize: "11px", display: "block" }}>
                     Kategori & Tingkat
@@ -557,39 +602,40 @@ export const PortfolioPage: React.FC = () => {
                 </div>
                 <div>
                   <small style={{ color: "#64748b", fontSize: "11px", display: "block" }}>
-                    Dokumen Sertifikat
+                    Dosen Pembimbing
                   </small>
-                  <span style={{ color: "#2B5C92", fontSize: "13.5px", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                    <Icon name="file" size={14} /> {selectedItem.document}
-                    {selectedItem.documentUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const w = window.open("")
-                          if (w) {
-                            if (selectedItem.documentUrl?.startsWith("data:image/")) {
-                              w.document.write(`<img src="${selectedItem.documentUrl}" style="max-width:100%;height:auto;display:block;margin:auto;" />`)
-                            } else {
-                              w.location.href = selectedItem.documentUrl || ""
-                            }
-                          }
-                        }}
-                        style={{
-                          background: "#e0f2fe",
-                          color: "#0369a1",
-                          border: "none",
-                          borderRadius: "4px",
-                          padding: "2px 8px",
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          marginLeft: "6px",
-                        }}
-                      >
-                        Buka Berkas
-                      </button>
-                    )}
+                  <span style={{ color: "#1e293b", fontSize: "13.5px", fontWeight: 600 }}>
+                    {selectedItem.supervisorName || "Belum diisi"}
                   </span>
+                </div>
+                <div>
+                  <small className="block text-xs text-slate-500">Tipe Prestasi</small>
+                  <span className="text-sm font-semibold">{selectedItem.achievementType || "Belum diisi"}</span>
+                </div>
+                {selectedItem.achievementType === "Prestasi PDDIKTI" && (
+                  <>
+                    <div>
+                      <small className="block text-xs text-slate-500">Nomor Surat Tugas / SK</small>
+                      <span className="text-sm font-semibold">{selectedItem.assignmentLetterNumber || "Belum diisi"}</span>
+                    </div>
+                    <div>
+                      <small className="block text-xs text-slate-500">Tanggal SK/ST</small>
+                      <span className="text-sm font-semibold">{selectedItem.assignmentLetterDate || "Belum diisi"}</span>
+                    </div>
+                  </>
+                )}
+                <div>
+                  <small className="block text-xs text-slate-500">Tahun Ajaran</small>
+                  <span className="text-sm font-semibold">{selectedItem.academicYear || "Belum diisi"}</span>
+                </div>
+                <div>
+                  <small className="block text-xs text-slate-500">Kepesertaan</small>
+                  <span className="text-sm font-semibold">{selectedItem.participationType || "Belum diisi"}</span>
+                  {selectedItem.participationType === "Kelompok" && (
+                    <ul className="mt-2 list-disc pl-5 text-sm">
+                      {achievementParticipantNames(selectedItem).map((name, index) => <li key={index}>{name}</li>)}
+                    </ul>
+                  )}
                 </div>
                 {selectedItem.skpiPoints && (
                   <div>
@@ -602,6 +648,11 @@ export const PortfolioPage: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              <section className="portfolio-detail-attachments" aria-labelledby="portfolio-attachments-title">
+                <h3 id="portfolio-attachments-title">Lampiran Prestasi</h3>
+                <AchievementFiles key={selectedItem.id} item={selectedItem} allowPhotoConsent />
+              </section>
 
               {selectedItem.photo && (
                 <div style={{ marginBottom: "16px" }}>

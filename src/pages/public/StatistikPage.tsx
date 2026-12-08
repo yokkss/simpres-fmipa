@@ -1,14 +1,13 @@
 import React, { useMemo } from "react"
-import { useNavigate } from "react-router-dom"
 import Icon from "../../components/ui/Icon"
 import { PageHeader } from "../../components/common/PageHeader"
 import { useApp } from "../../context/AppContext"
-import { ROUTES } from "../../routes/paths"
+import { ACHIEVEMENT_TYPES } from "../../types"
 import { getCompetitionStatus } from "../../services/competitionDates"
 import { useCompetitionClock } from "../../hooks/useCompetitionClock"
+import { isAcademicCategory } from "../../services/achievementCategories"
 
 export const StatistikPage: React.FC = () => {
-  const navigate = useNavigate()
   const { reviews, competitionsList, articlesList } = useApp()
   const competitionNow = useCompetitionClock(competitionsList)
 
@@ -16,6 +15,15 @@ export const StatistikPage: React.FC = () => {
   const verifiedAchievements = useMemo(() => {
     return reviews.filter((r) => r.status === "Disetujui")
   }, [reviews])
+
+  const achievementTypeStats = ACHIEVEMENT_TYPES.map((type) => ({
+    type,
+    count: verifiedAchievements.filter((item) => item.achievementType === type).length,
+  }))
+  const unclassifiedCount = verifiedAchievements.length - achievementTypeStats.reduce(
+    (total, item) => total + item.count,
+    0,
+  )
 
   // Total mahasiswa unik yang memiliki prestasi terverifikasi
   const uniqueStudentsCount = useMemo(() => {
@@ -27,15 +35,7 @@ export const StatistikPage: React.FC = () => {
 
   // Distribusi Berdasarkan Kategori (Akademik vs Non-Akademik)
   const categoryStats = useMemo(() => {
-    const akademik = verifiedAchievements.filter((r) => {
-      const c = (r.category || "").toLowerCase()
-      return (
-        c === "akademik" ||
-        c.includes("akademik") ||
-        c.includes("ilmiah") ||
-        c.includes("teknologi")
-      )
-    }).length
+    const akademik = verifiedAchievements.filter((r) => isAcademicCategory(r.category)).length
     const nonAkademik = Math.max(0, verifiedAchievements.length - akademik)
     const total = verifiedAchievements.length || 1
 
@@ -213,7 +213,7 @@ export const StatistikPage: React.FC = () => {
               <div className="flex justify-between text-xs font-bold text-slate-700 mb-1.5">
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
-                  Prestasi Bidang Akademik
+                  Prestasi Bidang Akademik (Riset & Inovasi)
                 </span>
                 <span className="text-blue-700 font-mono">
                   {categoryStats.akademik} Prestasi ({categoryStats.pctAkademik}
@@ -232,7 +232,7 @@ export const StatistikPage: React.FC = () => {
               <div className="flex justify-between text-xs font-bold text-slate-700 mb-1.5">
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
-                  Prestasi Non-Akademik (Seni & Olahraga)
+                  Prestasi Non-Akademik (Olahraga, Seni & Minat Khusus)
                 </span>
                 <span className="text-amber-700 font-mono">
                   {categoryStats.nonAkademik} Prestasi (
@@ -374,66 +374,40 @@ export const StatistikPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Showcase Capaian Prestasi Terbaru Publik */}
+      {/* Statistik Tipe Prestasi Terverifikasi */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs mb-8">
         <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Koleksi Prestasi Terkini yang Telah Disahkan
+              Statistik Tipe Prestasi
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Daftar capaian publik mahasiswa FMIPA yang telah melalui proses
-              validasi validator fakultas.
+              Jumlah prestasi yang telah disetujui berdasarkan tipe prestasi.
             </p>
           </div>
-          <button
-            type="button"
-            className="secondary text-xs py-1.5 px-3"
-            onClick={() => navigate(ROUTES.NEWS)}
-          >
-            Baca Berita Lengkap →
-          </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {verifiedAchievements.slice(0, 6).map((item) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {achievementTypeStats.map((item) => (
             <div
-              key={item.id}
-              className="p-4 rounded-xl border border-slate-200/90 bg-white hover:shadow-sm transition-all flex flex-col justify-between"
+              key={item.type}
+              className="p-5 rounded-xl border border-slate-200/90 bg-slate-50/60"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/70">
-                    {item.category} • Tingkat {item.level}
-                  </span>
-                  <small className="text-[10px] text-slate-400">
-                    {item.date}
-                  </small>
-                </div>
-                <h4 className="font-bold text-slate-900 text-sm line-clamp-2 mb-1.5">
-                  {item.title}
-                </h4>
-                <p className="text-xs text-slate-600 font-medium mb-1">
-                  <b>{item.student}</b>
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Program Studi {item.prodi || "FMIPA"}
-                </p>
-              </div>
-
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                  ✓ Terverifikasi
-                </span>
-                <span className="text-slate-400">
-                  {item.organizer
-                    ? item.organizer.slice(0, 24)
-                    : "Penyelenggara Resmi"}
-                </span>
-              </div>
+              <h4 className="font-bold text-slate-900 text-sm mb-3">
+                {item.type}
+              </h4>
+              <strong className="text-3xl font-extrabold text-blue-700 block">
+                {item.count}
+              </strong>
+              <p className="text-xs text-slate-500 mt-1">Prestasi disetujui</p>
             </div>
           ))}
         </div>
+        {unclassifiedCount > 0 && (
+          <p className="text-xs text-slate-500 mt-4">
+            {unclassifiedCount} prestasi disetujui belum memiliki tipe prestasi.
+          </p>
+        )}
       </div>
 
       {/* Info Banner Kebijakan Data */}
